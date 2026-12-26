@@ -1,9 +1,7 @@
 import type { Rule } from 'eslint';
 import type { Node } from 'estree';
-
-export const ComponentNavigationMessageIds = {
-  componentNavigation: 'componentNavigation',
-} as const;
+import { COMPONENT_NAVIGATION_OPTIONS_SCHEMA, ComponentNavigationMessageIds, RULE_CATEGORY, RuleDescriptions, RuleMessages } from './rule-constants';
+import { COMPONENT_DECORATOR, MemberNames, NodeTypes, ROUTER_NAME_PART } from './syntax-constants';
 
 export const REDIRECT_CALLBACKS: readonly string[] = ['subscribe', 'then', 'catch', 'finally'];
 
@@ -25,13 +23,13 @@ function isComponentDecorated(node: WalkableNode): boolean {
   }
   return decorators.some(d => {
     const expression = d.expression as { callee?: { name?: string }; name?: string } | undefined;
-    return expression?.callee?.name === 'Component' || expression?.name === 'Component';
+    return expression?.callee?.name === COMPONENT_DECORATOR || expression?.name === COMPONENT_DECORATOR;
   });
 }
 
 function enclosingComponent(node: WalkableNode): boolean {
   for (const current of ancestorsOf(node)) {
-    if (current.type === 'ClassDeclaration' || current.type === 'ClassExpression') {
+    if (current.type === NodeTypes.classDeclaration || current.type === NodeTypes.classExpression) {
       return isComponentDecorated(current);
     }
   }
@@ -41,11 +39,11 @@ function enclosingComponent(node: WalkableNode): boolean {
 function enclosingCallbackNames(node: WalkableNode): string[] {
   const names: string[] = [];
   for (const current of ancestorsOf(node)) {
-    if (current.type !== 'CallExpression') {
+    if (current.type !== NodeTypes.callExpression) {
       continue;
     }
     const callee = current.callee as { type?: string; property?: { name?: string } };
-    if (callee.type === 'MemberExpression' && typeof callee.property?.name === 'string') {
+    if (callee.type === NodeTypes.memberExpression && typeof callee.property?.name === 'string') {
       names.push(callee.property.name);
     }
   }
@@ -54,7 +52,7 @@ function enclosingCallbackNames(node: WalkableNode): string[] {
 
 function enclosingMethodName(node: WalkableNode): string | null {
   for (const current of ancestorsOf(node)) {
-    if (current.type === 'MethodDefinition' || current.type === 'PropertyDefinition') {
+    if (current.type === NodeTypes.methodDefinition || current.type === NodeTypes.propertyDefinition) {
       const key = (current as unknown as { key?: { name?: string } }).key;
       return key?.name ?? null;
     }
@@ -66,28 +64,28 @@ function isRouterNavigation(node: { callee?: unknown }): boolean {
   const callee = node.callee as
     | { type?: string; property?: { name?: string }; object?: { property?: { name?: string }; name?: string } }
     | undefined;
-  if (callee?.type !== 'MemberExpression' || typeof callee.property?.name !== 'string') {
+  if (callee?.type !== NodeTypes.memberExpression || typeof callee.property?.name !== 'string') {
     return false;
   }
   if (!NAVIGATION_CALLS.has(callee.property.name)) {
     return false;
   }
   const objectName = callee.object?.property?.name ?? callee.object?.name;
-  return typeof objectName === 'string' && objectName.toLowerCase().includes('router');
+  return typeof objectName === 'string' && objectName.toLowerCase().includes(ROUTER_NAME_PART);
 }
 
 function isLocationAssignment(node: { left?: unknown }): boolean {
   const left = node.left as
     | { type?: string; property?: { name?: string }; object?: { type?: string; property?: { name?: string }; name?: string } }
     | undefined;
-  if (left?.type !== 'MemberExpression') {
+  if (left?.type !== NodeTypes.memberExpression) {
     return false;
   }
-  if (left.property?.name !== 'href' && left.property?.name !== 'pathname') {
+  if (left.property?.name !== MemberNames.href && left.property?.name !== MemberNames.pathname) {
     return false;
   }
   const object = left.object;
-  if (object?.property?.name === 'location') {
+  if (object?.property?.name === MemberNames.location) {
     return true;
   }
   return typeof object?.name === 'string' && LOCATION_OBJECTS.has(object.name);
@@ -95,33 +93,10 @@ function isLocationAssignment(node: { left?: unknown }): boolean {
 
 const rule: Rule.RuleModule = {
   meta: {
-    type: 'problem',
-    docs: {
-      description:
-        'Angular: a @Component must not navigate from a method body; user-initiated navigation is a link (crgolden rule 15).',
-    },
-    schema: [
-      {
-        type: 'object',
-        properties: {
-          exemptMethods: {
-            type: 'array',
-            items: { type: 'string' },
-            uniqueItems: true,
-          },
-          redirectCallbacks: {
-            type: 'array',
-            items: { type: 'string' },
-            uniqueItems: true,
-          },
-        },
-        additionalProperties: false,
-      },
-    ],
-    messages: {
-      [ComponentNavigationMessageIds.componentNavigation]:
-        '"{{method}}" navigates from a @Component method body. If a user clicks something to get here, it must be an <a [routerLink]> instead so hover, bookmark, Ctrl-click and crawlers work. If this is a redirect with no clickable element (a form submit, a post-save redirect), name it in this rule\'s exemptMethods so the exception is declared rather than assumed. crgolden rule 15.',
-    },
+    type: RULE_CATEGORY,
+    docs: { description: RuleDescriptions.componentNavigation },
+    schema: [COMPONENT_NAVIGATION_OPTIONS_SCHEMA],
+    messages: { [ComponentNavigationMessageIds.componentNavigation]: RuleMessages.componentNavigation },
   },
 
   create(context) {

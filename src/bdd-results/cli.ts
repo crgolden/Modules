@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Client } from 'pg';
+import { printFailure, printLine } from '../console.io';
+import type { Disk } from '../disk';
+import { nodeDisk } from '../disk.io';
 import { publishScenarioResults, runIdentityFromEnvironment } from './publish';
+import { RunOutcomeDescriptions } from './run-outcome-constants';
 import { parseEnvelopes, runOutcome, runStartedAt, toScenarioResults, type RunOutcome } from './scenario-results';
 
-export const COMMAND_ENTRY_POINT = __filename;
 export const APP_OPTION = 'app';
-export const MESSAGES_ENCODING = 'utf8';
+const APP_OPTION_TYPE = 'string';
+const FIRST_COMMAND_ARGUMENT = 2;
 
 export class UsageError extends Error {}
 
@@ -19,20 +21,14 @@ export class OutsideWorkingDirectoryError extends Error {
   }
 }
 
-export function messagesFileWithin(workingDirectory: string, messagesPath: string): string {
-  const resolved = realpathSync(messagesPath);
-  const baseDirectory = realpathSync(workingDirectory);
+export function messagesFileWithin(workingDirectory: string, messagesPath: string, disk: Disk): string {
+  const resolved = disk.realPath(messagesPath);
+  const baseDirectory = disk.realPath(workingDirectory);
   if (resolved !== baseDirectory && !resolved.startsWith(baseDirectory + sep)) {
     throw new OutsideWorkingDirectoryError(messagesPath);
   }
   return resolved;
 }
-
-export const RunOutcomeDescriptions = {
-  unfinished: 'The run did not finish.',
-  succeeded: 'The run succeeded.',
-  failed: 'The run did not succeed.',
-} as const;
 
 export function describeOutcome(outcome: RunOutcome): string {
   if (outcome.finishedAt === null) {
@@ -49,7 +45,7 @@ export interface PublishCommand {
 export function parsePublishCommand(args: readonly string[]): PublishCommand {
   const { values, positionals } = parseArgs({
     args: [...args],
-    options: { [APP_OPTION]: { type: 'string' } },
+    options: { [APP_OPTION]: { type: APP_OPTION_TYPE } },
     allowPositionals: true,
   });
   const app = values[APP_OPTION];
@@ -63,7 +59,7 @@ export function parsePublishCommand(args: readonly string[]): PublishCommand {
 export async function runPublishCommand(args: readonly string[], environment: NodeJS.ProcessEnv): Promise<number> {
   const command = parsePublishCommand(args);
   const run = runIdentityFromEnvironment(command.app, environment);
-  const envelopes = parseEnvelopes(await readFile(messagesFileWithin(process.cwd(), command.messagesPath), MESSAGES_ENCODING));
+  const envelopes = parseEnvelopes(nodeDisk.readText(messagesFileWithin(process.cwd(), command.messagesPath, nodeDisk)));
   const results = toScenarioResults(envelopes);
   const outcome = runOutcome(envelopes);
   const client = new Client();
@@ -73,19 +69,17 @@ export async function runPublishCommand(args: readonly string[], environment: No
   } finally {
     await client.end();
   }
-  process.stdout.write(
-    `Published ${results.length} scenario results for ${run.app} run ${run.runId}.${run.runAttempt}. ${describeOutcome(outcome)}\n`,
-  );
+  printLine(`Published ${results.length} scenario results for ${run.app} run ${run.runId}.${run.runAttempt}. ${describeOutcome(outcome)}`);
   return 0;
 }
 
 if (require.main === module) {
-  runPublishCommand(process.argv.slice(2), process.env).then(
+  runPublishCommand(process.argv.slice(FIRST_COMMAND_ARGUMENT), process.env).then(
     (code) => {
       process.exitCode = code;
     },
     (error: unknown) => {
-      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      printFailure(error);
       process.exitCode = 1;
     },
   );

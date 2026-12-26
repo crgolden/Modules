@@ -1,3 +1,4 @@
+import { SqlCommands } from './publish-constants';
 import type { RunOutcome, ScenarioResult, StepResult } from './scenario-results';
 
 export const RUN_ENVIRONMENT_KEYS = {
@@ -11,12 +12,9 @@ export const RUN_ENVIRONMENT_KEYS = {
 } as const;
 
 const DIGITS_ONLY = /^\d+$/;
-
-export const SqlCommands = {
-  begin: 'BEGIN',
-  commit: 'COMMIT',
-  rollback: 'ROLLBACK',
-} as const;
+const SCENARIO_RESULTS_TABLE = 'scenario_results';
+const STEP_RESULTS_TABLE = 'step_results';
+const NOTHING_EXECUTED = 'The run reports success with no finished scenario, so there is no result to publish.';
 
 export const POSTGRES_MAX_BIND_PARAMETERS = 65_535;
 
@@ -42,7 +40,7 @@ export class MissingRunSettingError extends Error {
 
 export class NothingExecutedError extends Error {
   constructor() {
-    super('The run reports success with no finished scenario, so there is no result to publish.');
+    super(NOTHING_EXECUTED);
   }
 }
 
@@ -215,10 +213,10 @@ export async function publishScenarioResults(
       outcome.success,
       outcome.errorMessage,
     ]);
-    await insertRows(client, 'scenario_results', SCENARIO_COLUMNS, results.map((result) => scenarioRow(run, result)));
+    await insertRows(client, SCENARIO_RESULTS_TABLE, SCENARIO_COLUMNS, results.map((result) => scenarioRow(run, result)));
     await insertRows(
       client,
-      'step_results',
+      STEP_RESULTS_TABLE,
       STEP_COLUMNS,
       results.flatMap((result) => result.steps.map((step) => stepRow(run, result, step))),
     );

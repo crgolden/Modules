@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import {
   BUILT_DIRECTORY,
   SCOPE_MARKERS,
@@ -15,7 +13,11 @@ import {
 } from './index';
 import type { SourceFile, UtilitiesResult } from './index';
 import { newCount, newMemberOf, newText } from '../testing';
+import { MemoryDisk } from '../testing/memory-disk';
 import { CSS_NAMED_COLORS } from './css-named-color-constants';
+
+const PATTERN_BODY_START = 1;
+const PATTERN_BODY_END = -1;
 
 const builtStylesheet = (css: string): SourceFile => ({ path: `dist/${newText()}.css`, text: css });
 const template = (html: string): SourceFile => ({ path: `src/${newText()}.html`, text: html });
@@ -26,7 +28,7 @@ function analyze(stylesheets: SourceFile[], templates: SourceFile[], hostSources
 }
 
 function everyColorPattern(): RegExp[] {
-  return LITERAL_COLOR.map((pattern) => new RegExp(pattern.slice(1, -1)));
+  return LITERAL_COLOR.map((pattern) => new RegExp(pattern.slice(PATTERN_BODY_START, PATTERN_BODY_END)));
 }
 
 test('a shipped utility passes and a mistyped one fails', () => {
@@ -150,8 +152,9 @@ test('a compiled host class attribute is read', () => {
 
   const result = analyze([builtStylesheet(`.${shipped}{gap:1rem}`)], [], [compiled]);
 
-  assert.equal(result.failures.length, 1);
-  assert.ok(result.failures[0].startsWith(`.${missing}: used 1 time(s)`), result.failures[0]);
+  const [failure, ...otherFailures] = result.failures;
+  assert.deepEqual(otherFailures, []);
+  assert.ok(failure.startsWith(`.${missing}: used 1 time(s)`), failure);
 });
 
 interface DirectiveFixture {
@@ -189,8 +192,9 @@ test('a plain utility rivalling a directive property fails', () => {
 
   const result = analyze([fixture.stylesheet], [page], [fixture.directive]);
 
-  assert.equal(result.failures.length, 1);
-  assert.ok(result.failures[0].startsWith(`${page.path}:1: ${fixture.rival} sets background-color`), result.failures[0]);
+  const [failure, ...otherFailures] = result.failures;
+  assert.deepEqual(otherFailures, []);
+  assert.ok(failure.startsWith(`${page.path}:1: ${fixture.rival} sets background-color`), failure);
 });
 
 test('a variant or an unrelated utility beside a directive passes', () => {
@@ -276,46 +280,45 @@ test('a named color is banned but transparent and a token naming one are not', (
   assert.ok(!patterns.some((pattern) => pattern.test(tokenNamingAColor)), `${tokenNamingAColor} failed the color ban`);
 });
 
-type BuiltCss = (utility: string, token: string) => string;
+interface UnbuiltApp {
+  readonly disk: MemoryDisk;
+  readonly repoRoot: string;
+  readonly utility: string;
+  readonly token: string;
+}
 
-function appWithSources(builtCss: BuiltCss | null): string {
-  const repoRoot = mkdtempSync(join(tmpdir(), `${newText()}-`));
+function unbuiltApp(): UnbuiltApp {
+  const disk = new MemoryDisk();
+  const repoRoot = join(sep, newText());
   const token = `--color-${newText()}`;
   const utility = newText();
-  mkdirSync(join(repoRoot, SOURCE_DIRECTORY));
-  writeFileSync(join(repoRoot, SOURCE_DIRECTORY, THEME_STYLESHEET), `@theme {\n  ${token}: oklch(0.5 0 0);\n}\n`);
-  writeFileSync(join(repoRoot, SOURCE_DIRECTORY, `${newText()}.html`), `<div class="${utility}"></div>`);
-  if (builtCss !== null) {
-    mkdirSync(join(repoRoot, BUILT_DIRECTORY));
-    writeFileSync(join(repoRoot, BUILT_DIRECTORY, `${newText()}.css`), builtCss(utility, token));
-  }
-  return repoRoot;
+  disk.addFile(join(repoRoot, SOURCE_DIRECTORY, THEME_STYLESHEET), `@theme {\n  ${token}: oklch(0.5 0 0);\n}\n`);
+  disk.addFile(join(repoRoot, SOURCE_DIRECTORY, `${newText()}.html`), `<div class="${utility}"></div>`);
+  return { disk, repoRoot, utility, token };
 }
 
 test('a built app whose classes and tokens ship passes', () => {
-  const repoRoot = appWithSources((utility, token) => `.${utility}{color:var(${token})}`);
+  const { disk, repoRoot, utility, token } = unbuiltApp();
+  disk.addFile(join(repoRoot, BUILT_DIRECTORY, `${newText()}.css`), `.${utility}{color:var(${token})}`);
 
-  const check = checkDesignUtilities({ repoRoot });
+  const check = checkDesignUtilities({ repoRoot }, disk);
 
-  rmSync(repoRoot, { recursive: true, force: true });
   assert.ok(check.passed, String(check.report));
 });
 
 test('an app with no build fails rather than passing vacuously', () => {
-  const repoRoot = appWithSources(null);
+  const { disk, repoRoot } = unbuiltApp();
 
-  const check = checkDesignUtilities({ repoRoot });
+  const check = checkDesignUtilities({ repoRoot }, disk);
 
-  rmSync(repoRoot, { recursive: true, force: true });
   assert.equal(check.passed, false);
 });
 
 test('a build that ships no stylesheet fails', () => {
-  const repoRoot = appWithSources(null);
-  mkdirSync(join(repoRoot, BUILT_DIRECTORY));
+  const { disk, repoRoot } = unbuiltApp();
+  disk.addDirectory(join(repoRoot, BUILT_DIRECTORY));
 
-  const check = checkDesignUtilities({ repoRoot });
+  const check = checkDesignUtilities({ repoRoot }, disk);
 
-  rmSync(repoRoot, { recursive: true, force: true });
   assert.equal(check.passed, false);
 });

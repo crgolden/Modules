@@ -1,12 +1,4 @@
-export const TestStepResultStatuses = {
-  unknown: 'UNKNOWN',
-  passed: 'PASSED',
-  skipped: 'SKIPPED',
-  pending: 'PENDING',
-  undefined: 'UNDEFINED',
-  ambiguous: 'AMBIGUOUS',
-  failed: 'FAILED',
-} as const;
+import { PickleStepTypes, TestStepResultStatuses } from './cucumber-message-constants';
 
 export type TestStepResultStatus = (typeof TestStepResultStatuses)[keyof typeof TestStepResultStatuses];
 
@@ -19,13 +11,6 @@ export const TEST_STEP_RESULT_STATUSES: readonly TestStepResultStatus[] = [
   TestStepResultStatuses.ambiguous,
   TestStepResultStatuses.failed,
 ];
-
-export const PickleStepTypes = {
-  unknown: 'Unknown',
-  context: 'Context',
-  action: 'Action',
-  outcome: 'Outcome',
-} as const;
 
 export type PickleStepType = (typeof PickleStepTypes)[keyof typeof PickleStepTypes];
 

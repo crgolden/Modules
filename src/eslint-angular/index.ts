@@ -1,16 +1,11 @@
 import noClickNavigation from './no-click-navigation';
 import noComponentNavigation from './no-component-navigation';
 import noComponentDataFetch from './no-component-data-fetch';
+import { PLUGIN_NAME, RuleNames } from './rule-constants';
 
-export { ClickNavigationMessageIds, SUGGESTED_NAVIGATION_METHODS, handlerNameOf } from './no-click-navigation';
-export { ComponentNavigationMessageIds, REDIRECT_CALLBACKS } from './no-component-navigation';
-export { ComponentDataFetchMessageIds } from './no-component-data-fetch';
-
-export const RuleNames = {
-  noClickNavigation: 'no-click-navigation',
-  noComponentNavigation: 'no-component-navigation',
-  noComponentDataFetch: 'no-component-data-fetch',
-} as const;
+export { SUGGESTED_NAVIGATION_METHODS, handlerNameOf } from './no-click-navigation';
+export { REDIRECT_CALLBACKS } from './no-component-navigation';
+export { ClickNavigationMessageIds, ComponentDataFetchMessageIds, ComponentNavigationMessageIds, RuleNames } from './rule-constants';
 
 export const rules = {
   [RuleNames.noClickNavigation]: noClickNavigation,
@@ -19,7 +14,7 @@ export const rules = {
 };
 
 export const plugin = {
-  meta: { name: '@crgolden/eslint-angular' },
+  meta: { name: PLUGIN_NAME },
   rules,
 };
 

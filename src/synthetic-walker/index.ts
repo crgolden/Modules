@@ -25,6 +25,9 @@ export function identityLoginUrl(returnPath: string): string {
 
 const UINT32_MAX = 0xffffffff;
 const SEED_DECIMAL_PATTERN = /^\d{1,10}$/;
+const NO_WEIGHT = 0;
+const LAST_ACTION = -1;
+const NO_STEPS_TAKEN = 0;
 
 export interface Rng {
   next(): number;
@@ -306,7 +309,7 @@ export async function isVisible(page: Page, selector: string): Promise<boolean> 
 }
 
 function pickWeighted(rng: Rng, actions: readonly WalkerAction[]): WalkerAction {
-  const totalWeight = actions.reduce((sum, action) => sum + action.weight, 0);
+  const totalWeight = actions.reduce((sum, action) => sum + action.weight, NO_WEIGHT);
   let remaining = rng.next() * totalWeight;
   for (const action of actions) {
     remaining -= action.weight;
@@ -314,7 +317,7 @@ function pickWeighted(rng: Rng, actions: readonly WalkerAction[]): WalkerAction 
       return action;
     }
   }
-  const lastAction = actions.at(-1);
+  const lastAction = actions.at(LAST_ACTION);
   if (lastAction === undefined) {
     throw new RangeError('pickWeighted needs at least one action to pick from.');
   }
@@ -338,7 +341,7 @@ async function takeStep(page: Page, actions: readonly WalkerAction[], rng: Rng, 
 
 function walkSteps(page: Page, actions: readonly WalkerAction[], seed: number, steps: number): AsyncIterable<number> {
   const rng = createRng(seed);
-  let stepIndex = 0;
+  let stepIndex = NO_STEPS_TAKEN;
   return {
     [Symbol.asyncIterator]: () => ({
       next: async (): Promise<IteratorResult<number, undefined>> => {
@@ -356,7 +359,7 @@ function walkSteps(page: Page, actions: readonly WalkerAction[], seed: number, s
 export async function walk(page: Page, actions: readonly WalkerAction[], options: WalkOptions): Promise<WalkResult> {
   const { seed, steps, testInfo } = options;
   testInfo.annotations.push({ type: SEED_ANNOTATION_TYPE, description: String(seed) });
-  let executedSteps = 0;
+  let executedSteps = NO_STEPS_TAKEN;
   for await (const completedStep of walkSteps(page, actions, seed, steps)) {
     executedSteps = completedStep;
   }

@@ -1,10 +1,6 @@
 import type { Rule } from 'eslint';
-
-export const ClickNavigationMessageIds = {
-  anchorWithoutHref: 'anchorWithoutHref',
-  placeholderHref: 'placeholderHref',
-  clickNavigation: 'clickNavigation',
-} as const;
+import { CLICK_NAVIGATION_OPTIONS_SCHEMA, ClickNavigationMessageIds, RULE_CATEGORY, RuleDescriptions, RuleMessages } from './rule-constants';
+import { CLICK_OUTPUT, MemberNames } from './syntax-constants';
 
 export const SUGGESTED_NAVIGATION_METHODS: readonly string[] = [
   'goToPage',
@@ -18,7 +14,7 @@ export const SUGGESTED_NAVIGATION_METHODS: readonly string[] = [
 ];
 
 const LINK_ATTRIBUTES: readonly string[] = ['href', 'routerLink'];
-const PLACEHOLDER_HREFS: ReadonlySet<string> = new Set(['', '#', 'javascript:void(0)', 'javascript:;']);
+const PLACEHOLDER_HREFS: ReadonlySet<string> = new Set(['#', 'javascript:void(0)', 'javascript:;']);
 const ANCHOR_ELEMENTS: ReadonlySet<string> = new Set(['a', 'area']);
 
 interface TemplateAttribute {
@@ -64,40 +60,23 @@ function hasLinkTarget(element: TemplateElement): boolean {
 }
 
 function isPlaceholderHref(element: TemplateElement): boolean {
-  const href = element.attributes.find(a => a.name === 'href');
+  const href = element.attributes.find(a => a.name === MemberNames.href);
   if (href === undefined || typeof href.value !== 'string') {
     return false;
   }
-  return PLACEHOLDER_HREFS.has(href.value.trim());
+  const target = href.value.trim();
+  return target.length === 0 || PLACEHOLDER_HREFS.has(target);
 }
 
 const rule: Rule.RuleModule = {
   meta: {
-    type: 'problem',
-    docs: {
-      description:
-        'Angular: user-initiated navigation must be a routerLink or a real href, never a (click) handler (crgolden rule 15).',
-    },
-    schema: [
-      {
-        type: 'object',
-        properties: {
-          navigationMethods: {
-            type: 'array',
-            items: { type: 'string' },
-            uniqueItems: true,
-          },
-        },
-        additionalProperties: false,
-      },
-    ],
+    type: RULE_CATEGORY,
+    docs: { description: RuleDescriptions.clickNavigation },
+    schema: [CLICK_NAVIGATION_OPTIONS_SCHEMA],
     messages: {
-      [ClickNavigationMessageIds.anchorWithoutHref]:
-        'This <{{element}}> has a (click) handler but no href or routerLink, so it is not a real link: it cannot be hovered, bookmarked, opened in a new tab, or crawled. Give it routerLink (in-app) or href (outside the router), or use a <button> if it is not navigation. crgolden rule 15.',
-      [ClickNavigationMessageIds.placeholderHref]:
-        'This <{{element}}> uses a placeholder href and navigates from its (click) handler instead. Bind the real destination with routerLink so the browser owns the navigation. crgolden rule 15.',
-      [ClickNavigationMessageIds.clickNavigation]:
-        '"{{handler}}" changes the URL from a (click) handler on <{{element}}>. Navigation must be a link: render an <a [routerLink]> so hover, bookmark, Ctrl-click and crawlers all work. crgolden rule 15.',
+      [ClickNavigationMessageIds.anchorWithoutHref]: RuleMessages.anchorWithoutHref,
+      [ClickNavigationMessageIds.placeholderHref]: RuleMessages.placeholderHref,
+      [ClickNavigationMessageIds.clickNavigation]: RuleMessages.clickNavigation,
     },
   },
 
@@ -116,7 +95,7 @@ const rule: Rule.RuleModule = {
     return {
       Element(node: unknown) {
         const element = node as TemplateElement;
-        const clickOutput = element.outputs.find(o => o.name === 'click');
+        const clickOutput = element.outputs.find(o => o.name === CLICK_OUTPUT);
         if (clickOutput === undefined) {
           return;
         }

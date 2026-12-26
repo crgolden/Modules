@@ -1,6 +1,6 @@
+import { TestStepResultStatuses } from './cucumber-message-constants';
 import {
   TEST_STEP_RESULT_STATUSES,
-  TestStepResultStatuses,
   type Duration,
   type Envelope,
   type FeatureChild,
@@ -19,7 +19,13 @@ import {
 
 const MILLISECONDS_PER_SECOND = 1000;
 const NANOSECONDS_PER_MILLISECOND = 1_000_000;
-const PASSED = TestStepResultStatuses.passed;
+const PICKLE = 'pickle';
+const PICKLE_STEP = 'pickle step';
+const PLACED_SCENARIO = 'scenario';
+const TEST_CASE = 'testCase';
+const TEST_CASE_START = 'testCaseStarted';
+const TEST_STEP_FINISH = 'testStepFinished';
+const NO_RUN_START = 'No testRunStarted in the Cucumber messages, so the run has no start time.';
 
 export interface StepResult {
   readonly position: number;
@@ -164,7 +170,7 @@ function firstUnpassedStep(
   finishedSteps: readonly TestStepFinished[],
 ): UnpassedStep | null {
   const resultByStep = new Map(finishedSteps.map((step) => [step.testStepId, step.testStepResult]));
-  const unpassed = testCase.testSteps.find((step) => resultByStep.get(step.id)?.status !== PASSED);
+  const unpassed = testCase.testSteps.find((step) => resultByStep.get(step.id)?.status !== TestStepResultStatuses.passed);
   if (unpassed === undefined) {
     return null;
   }
@@ -192,8 +198,8 @@ function stepResultsOf(
   return testCase.testSteps
     .flatMap((testStep) => (testStep.pickleStepId === undefined ? [] : [{ testStep, pickleStepId: testStep.pickleStepId }]))
     .map(({ testStep, pickleStepId }, index) => {
-      const pickleStep = required(pickleSteps, pickleStepId, 'pickle step');
-      const finished = required(finishedById, testStep.id, 'testStepFinished');
+      const pickleStep = required(pickleSteps, pickleStepId, PICKLE_STEP);
+      const finished = required(finishedById, testStep.id, TEST_STEP_FINISH);
       const finishedAt = toInstant(finished.timestamp);
       const result = finished.testStepResult;
       return {
@@ -204,7 +210,7 @@ function stepResultsOf(
         startedAt: new Date(finishedAt.getTime() - toMilliseconds(result.duration)),
         finishedAt,
         errorMessage:
-          result.status === PASSED ? null : (nonBlankOrNull(result.exception?.message) ?? nonBlankOrNull(result.message)),
+          result.status === TestStepResultStatuses.passed ? null : (nonBlankOrNull(result.exception?.message) ?? nonBlankOrNull(result.message)),
       };
     });
 }
@@ -212,7 +218,7 @@ function stepResultsOf(
 export function runStartedAt(envelopes: readonly Envelope[]): Date {
   const started = envelopes.find((envelope) => envelope.testRunStarted !== undefined)?.testRunStarted;
   if (started === undefined) {
-    throw new MalformedMessagesError('No testRunStarted in the Cucumber messages, so the run has no start time.');
+    throw new MalformedMessagesError(NO_RUN_START);
   }
   return toInstant(started.timestamp);
 }
@@ -257,13 +263,13 @@ export function toScenarioResults(envelopes: readonly Envelope[]): ScenarioResul
   );
 
   return finishes.map((finished: TestCaseFinished) => {
-    const started = required(starts, finished.testCaseStartedId, 'testCaseStarted');
-    const testCase = required(testCases, started.testCaseId, 'testCase');
-    const pickle = required(pickles, testCase.pickleId, 'pickle');
-    const placement = required(placements, pickle.astNodeIds[0], 'scenario');
+    const started = required(starts, finished.testCaseStartedId, TEST_CASE_START);
+    const testCase = required(testCases, started.testCaseId, TEST_CASE);
+    const pickle = required(pickles, testCase.pickleId, PICKLE);
+    const placement = required(placements, pickle.astNodeIds[0], PLACED_SCENARIO);
     const finishedSteps = stepsByStart.get(started.id) ?? [];
     const status = worstStatus(finishedSteps.map((step) => step.testStepResult.status));
-    const unpassed = status === PASSED ? null : firstUnpassedStep(testCase, pickle, finishedSteps);
+    const unpassed = status === TestStepResultStatuses.passed ? null : firstUnpassedStep(testCase, pickle, finishedSteps);
     return {
       testCaseStartedId: started.id,
       feature: placement.feature,

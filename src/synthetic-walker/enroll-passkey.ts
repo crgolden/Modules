@@ -1,11 +1,17 @@
-import { readFileSync } from 'node:fs';
 import { chromium, type BrowserContext } from '@playwright/test';
+import { printFailure, writeError, writeOutput } from '../console.io';
+import { nodeDisk } from '../disk.io';
 import {
   CRGOLDEN_IDENTITY_ORIGIN,
   IDENTITY_LOGIN_PATH,
   identityLoginUrl,
   installCredentialSerializationShim,
 } from './index';
+
+const SESSION_COOKIE_SAME_SITE = 'Lax' as const;
+const SESSION_COOKIE_NAME = '.AspNetCore.Identity.Application';
+const LOWEST_HTTP_ERROR_STATUS = 400;
+const REGISTRATION_METHOD = 'POST';
 
 type SessionCookie = {
   name: string;
@@ -14,10 +20,8 @@ type SessionCookie = {
   path: string;
   httpOnly: boolean;
   secure: boolean;
-  sameSite: 'Lax';
+  sameSite: typeof SESSION_COOKIE_SAME_SITE;
 };
-
-const SESSION_COOKIE_NAME = '.AspNetCore.Identity.Application';
 
 const MANAGE_PASSKEYS_PATH = '/Account/Manage/Passkeys';
 const RENAME_PASSKEY_PATH = '/Account/Manage/RenamePasskey';
@@ -47,8 +51,8 @@ function readSessionCookies(origin: string): SessionCookie[] | null {
     return null;
   }
 
-  const text = readFileSync(cookieFile, 'utf8').trim();
-  if (text === '') {
+  const text = nodeDisk.readText(cookieFile).trim();
+  if (text.length === 0) {
     throw new Error(`ENROLL_SESSION_COOKIE_FILE '${cookieFile}' is empty.`);
   }
 
@@ -57,7 +61,7 @@ function readSessionCookies(origin: string): SessionCookie[] | null {
     path: '/',
     httpOnly: true,
     secure: true,
-    sameSite: 'Lax' as const,
+    sameSite: SESSION_COOKIE_SAME_SITE,
   };
 
   if (text.startsWith('[')) {
@@ -102,15 +106,15 @@ export async function enrollPasskey(): Promise<void> {
     const page = await context.newPage();
     page.on('console', message => {
       if (message.type() === 'error') {
-        process.stderr.write(`[page error] ${message.text()}\n`);
+        writeError(`[page error] ${message.text()}\n`);
       }
     });
     page.on('requestfailed', request => {
-      process.stderr.write(`[request failed] ${request.url()} - ${request.failure()?.errorText ?? 'unknown'}\n`);
+      writeError(`[request failed] ${request.url()} - ${request.failure()?.errorText ?? 'unknown'}\n`);
     });
     page.on('response', response => {
-      if (response.status() >= 400) {
-        process.stderr.write(`[http ${response.status()}] ${response.url()}\n`);
+      if (response.status() >= LOWEST_HTTP_ERROR_STATUS) {
+        writeError(`[http ${response.status()}] ${response.url()}\n`);
       }
     });
 
@@ -124,12 +128,12 @@ export async function enrollPasskey(): Promise<void> {
           'either expired, copied from a different account, or chunked - check for a second cookie whose name ends C2 ' +
           'and supply every chunk as a JSON array.');
       }
-      process.stdout.write(`\nSession accepted for ${email}. Registering the passkey.\n\n`);
+      writeOutput(`\nSession accepted for ${email}. Registering the passkey.\n\n`);
     }
     else {
       await page.goto(identityLoginUrl(MANAGE_PASSKEYS_PATH));
 
-      process.stdout.write(
+      writeOutput(
         `\nSign in as ${email} in the browser window that just opened.\n` +
         `Use Google if that account has it — reCAPTCHA v3 scores the browser, so password login cannot pass here.\n` +
         `This script waits for you, then registers the passkey and prints the credential.\n\n`);
@@ -139,7 +143,7 @@ export async function enrollPasskey(): Promise<void> {
 
     await Promise.all([
       page.waitForResponse(
-        response => response.request().method() === 'POST'
+        response => response.request().method() === REGISTRATION_METHOD
           && new URL(response.url()).pathname.startsWith(MANAGE_PASSKEYS_PATH),
         { timeout: ENROLLMENT_TIMEOUT_MS }),
       page.click(ADD_PASSKEY_SELECTOR),
@@ -162,7 +166,7 @@ export async function enrollPasskey(): Promise<void> {
     }
     const [registered] = stored;
 
-    process.stdout.write(
+    writeOutput(
       `\nEnrollment complete. Store this verbatim as the repo's PASSKEY_CREDENTIAL<n> secret:\n\n` +
       `${JSON.stringify(registered)}\n\n` +
       `Then confirm Identity lists a passkey for ${email} under ${MANAGE_PASSKEYS_PATH}.\n`);
@@ -173,7 +177,7 @@ export async function enrollPasskey(): Promise<void> {
 
 if (require.main === module) {
   enrollPasskey().catch((error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    printFailure(error);
     process.exitCode = 1;
   });
 }

@@ -1,9 +1,11 @@
 const { defineConfig } = require('eslint/config');
 const sonar = require('./eslint-sonar.config.cjs');
 
+const IGNORED_FOLDERS = ['dist/', 'dist-test/', 'dist-integration/', 'node_modules/', 'coverage/', '.scannerwork/'];
+
 module.exports = defineConfig(
   {
-    ignores: ['dist/', 'dist-test/', 'dist-integration/', 'node_modules/', 'coverage/', '.scannerwork/'],
+    ignores: IGNORED_FOLDERS,
   },
   ...sonar,
 );

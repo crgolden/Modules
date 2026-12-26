@@ -4,11 +4,14 @@
 
 Two tiers, both on Node's built-in runner. The unit tier runs in process: `npm test` compiles `src` with
 `tsconfig.unit.json` to `dist-test/`, then runs every test file the `test` script in `package.json` names under `c8`.
+That compile is incremental: its build info sits in `dist-test/` beside its output, so a run (or a one-test probe)
+recompiles only the files a change reaches, and deleting `dist-test/` makes the next run compile everything.
 The integration tier holds the tests that start a process: `npm run test:integration` compiles `integration/` with
 `tsconfig.integration.json` to `dist-integration/` and runs the files the `test:integration` script names. A new test
 file runs only once it is added to its script. `tsconfig.test.json` types both trees for `npm run lint` and emits
 nothing. The tests use no network, database or secret: `bdd-results` writes to a recording client, and
-`synthetic-walker`'s helpers run against a stub page.
+`synthetic-walker`'s helpers run against a stub page. A unit test touches no file either: the commands take a `Disk`, and
+the tests pass the in-memory one in `src/testing/memory-disk.ts`; only the integration tier uses real files.
 
 | Test file | Covers |
 |---|---|

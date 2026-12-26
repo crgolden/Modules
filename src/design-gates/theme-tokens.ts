@@ -1,4 +1,5 @@
 import { withoutComments } from './utilities';
+import { CASE_INSENSITIVE } from './utilities-constants';
 
 const THEME_BLOCK = /@theme\b[^{]*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
 const THEME_TOKEN = /^[ \t\f]*(--[a-z0-9-]+)\s*:/gim;
@@ -30,7 +31,7 @@ export function unconsumedThemeTokens(options: UnconsumedThemeTokensOptions): st
   return themeTokensIn(options.themeCss).filter((token) => {
     if (allowed.has(token)) return false;
     if (BUILD_TIME_THEME_NAMESPACES.some((namespace) => namespace.test(token))) return false;
-    const readThroughVar = new RegExp(String.raw`var\(\s*${token}(?![a-z0-9-])`, 'i').test(body);
+    const readThroughVar = new RegExp(String.raw`var\(\s*${token}(?![a-z0-9-])`, CASE_INSENSITIVE).test(body);
     if (INLINED_THEME_NAMESPACES.some((namespace) => token.startsWith(namespace))) {
       return !readThroughVar && !namesItsUtility(token, body);
     }

@@ -2,6 +2,7 @@ export const FAILING_SEVERITIES = ['high', 'critical'] as const;
 export const REPORTED_SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'] as const;
 export const EXCEPTIONS_FILE = 'npm-audit-exceptions.json';
 export const ADVISORY_URL_SEPARATOR = '/';
+const NO_VERDICT = 'NO VERDICT: npm audit returned no vulnerabilities report (registry unreachable, auth refused or an npm error); this is never a pass';
 
 export type Severity = (typeof REPORTED_SEVERITIES)[number];
 
@@ -48,7 +49,7 @@ export function advisoryIdOf(url: string): string {
 }
 
 export function noVerdictLine(): string {
-  return 'NO VERDICT: npm audit returned no vulnerabilities report (registry unreachable, auth refused or an npm error); this is never a pass';
+  return NO_VERDICT;
 }
 
 export function failingLine(finding: AuditFinding): string {

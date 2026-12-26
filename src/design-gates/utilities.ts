@@ -1,3 +1,5 @@
+import { CASE_INSENSITIVE, ESCAPED_CHARACTER, FailureExplanations } from './utilities-constants';
+
 export interface SourceFile {
   readonly path: string;
   readonly text: string;
@@ -40,7 +42,7 @@ const DECLARED_PROPERTY = /(?:^|;)\s*([a-z-]+)\s*:/g;
 const VARIANT_SEPARATOR = ':';
 const Z_INDEX_UTILITY = /^-?z-/;
 export const SCOPE_MARKERS = ['group', 'peer'] as const;
-const MARKER_VARIANT = new RegExp(String.raw`^\.(${SCOPE_MARKERS.join('|')})-[a-z0-9-]*(?:\[[^\]]*\])?:`, 'i');
+const MARKER_VARIANT = new RegExp(String.raw`^\.(${SCOPE_MARKERS.join('|')})-[a-z0-9-]*(?:\[[^\]]*\])?:`, CASE_INSENSITIVE);
 const LADDER_Z_INDEX = /(?:^|;)\s*z-index\s*:\s*var\(\s*--z-/;
 
 const escapeForRegExp = (className: string): string => className.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
@@ -55,9 +57,9 @@ const isClassTokenName = (token: string): boolean =>
 
 export const withoutComments = (css: string): string => css.replaceAll(/\/\*[\s\S]*?\*\//g, '');
 
-export const withoutSelectorEscapes = (css: string): string => css.replaceAll(/\\([^a-zA-Z0-9])/g, '$1');
+export const withoutSelectorEscapes = (css: string): string => css.replaceAll(/\\([^a-zA-Z0-9])/g, ESCAPED_CHARACTER);
 
-const mentionOf = (className: string): RegExp => new RegExp(`${escapeForRegExp(className)}(?![a-z0-9-])`, 'i');
+const mentionOf = (className: string): RegExp => new RegExp(`${escapeForRegExp(className)}(?![a-z0-9-])`, CASE_INSENSITIVE);
 
 export function splitSelectorList(selector: string): string[] {
   const parts: string[] = [];
@@ -93,8 +95,8 @@ function usedScopeMarker(className: string, usedClasses: ReadonlyMap<string, num
 function selectorPartsFor(css: string, className: string, marker: string | null): { parts: string[]; unscoped: string[] } {
   const escaped = escapeForRegExp(className);
   const mentions = mentionOf(className);
-  const subjectCompound = new RegExp(`(^|[ >+~])[^ >+~]*${escaped}(?![a-z0-9-])[^ >+~]*$`, 'i');
-  const actsAsAncestor = new RegExp(`${escaped}(?![a-z0-9-])[^,]*[ >+~]`, 'i');
+  const subjectCompound = new RegExp(`(^|[ >+~])[^ >+~]*${escaped}(?![a-z0-9-])[^ >+~]*$`, CASE_INSENSITIVE);
+  const actsAsAncestor = new RegExp(`${escaped}(?![a-z0-9-])[^,]*[ >+~]`, CASE_INSENSITIVE);
   const parts = selectorsMentioning(css, className)
     .flatMap((selector) => splitSelectorList(selector).map((part) => part.trim()))
     .filter((part) => mentions.test(part));
@@ -137,7 +139,7 @@ export function hostClassesIn(source: SourceFile): { used: Map<string, number>; 
     else if (HOST_CLASS_KEY.test(body)) {
       failures.push(
         `${source.path}: a host class that is not one single-quoted string literal. ` +
-          'Its class names are invisible to this check and to Tailwind alike.',
+          FailureExplanations.hostClassNotLiteral,
       );
     }
     for (const [, name] of body.matchAll(HOST_CLASS_BINDING_KEY)) countTokens(used, name);
@@ -164,7 +166,7 @@ function reachabilityFailures(
     if (!found.some(({ parts }) => parts.length > 0)) {
       failures.push(
         `${className}: used ${usages} time(s) and named in no shipped selector. ` +
-          'Under Tailwind that is a mistyped utility, which the compiler drops in silence.',
+          FailureExplanations.undeclaredUtility,
       );
     } else if (found.some(({ unscoped }) => unscoped.length > 0)) {
       continue;
@@ -174,7 +176,7 @@ function reachabilityFailures(
       const selectors = [...new Set(found.flatMap(({ parts }) => parts))].join(', ');
       failures.push(
         `${className}: used ${usages} time(s) and reached only under an ancestor (${selectors}), ` +
-          'so every usage outside that ancestor renders unstyled.',
+          FailureExplanations.reachedUnderAncestorOnly,
       );
     }
   }
@@ -249,7 +251,7 @@ function tagConflicts(
       if (clash.length > 0) {
         failures.push(
           `${template.path}:${line}: ${token} sets ${clash.join(', ')}, which ${directive} already sets; ` +
-            'the winner would be decided by stylesheet order. Use a variant, another directive, or no utility.',
+            FailureExplanations.directiveConflict,
         );
       }
     }
@@ -277,7 +279,7 @@ export function analyzeUtilities(options: UtilitiesOptions): UtilitiesResult {
     if (UNANALYZABLE_CLASS_BINDING.test(template.text)) {
       failures.push(
         `${template.path}: un-analyzable class binding; use [class.x] or a static class attribute. ` +
-          'A whole-attribute [class] expression hides its class names from this check.',
+          FailureExplanations.unanalyzableBinding,
       );
     }
     mergeInto(usedClasses, classesUsedIn(template.text));

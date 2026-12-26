@@ -1,12 +1,18 @@
 #!/usr/bin/env node
+import { printLine } from '../console.io';
+import type { Disk } from '../disk';
+import { nodeDisk } from '../disk.io';
 import { checkDesignUtilities } from './check';
 
 export const PASSED_EXIT_CODE = 0;
 export const FAILED_EXIT_CODE = 1;
-export const COMMAND_ENTRY_POINT = __filename;
 
-export function runDesignUtilitiesCheck(repoRoot: string, print: (line: string) => void): number {
-  const { passed, report } = checkDesignUtilities({ repoRoot });
+export function commandEntryPoint(): string {
+  return __filename;
+}
+
+export function runDesignUtilitiesCheck(repoRoot: string, print: (line: string) => void, disk: Disk = nodeDisk): number {
+  const { passed, report } = checkDesignUtilities({ repoRoot }, disk);
   for (const line of report) {
     print(line);
   }
@@ -14,5 +20,5 @@ export function runDesignUtilitiesCheck(repoRoot: string, print: (line: string) 
 }
 
 if (require.main === module) {
-  process.exitCode = runDesignUtilitiesCheck(process.cwd(), (line) => console.log(line));
+  process.exitCode = runDesignUtilitiesCheck(process.cwd(), printLine);
 }

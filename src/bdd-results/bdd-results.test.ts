@@ -22,6 +22,11 @@ import {
 } from './index';
 import { newCount, newId, newMemberOf, newText, randomIntBetween } from '../testing';
 
+const FIRST_CHARACTER = 0;
+const SHORTEST_CUT = 1;
+const FIRST_ENVELOPE = 0;
+const LAST_ENVELOPE = -1;
+
 interface RecordedStep {
   readonly status: TestStepResultStatus;
   readonly fromHook: boolean;
@@ -192,11 +197,13 @@ test('every scenario step is recorded in order with its Given, When or Then type
 test('a hook is not a step of the journey, so steps are numbered among the scenario steps alone', () => {
   const run = recordRun([hookStep(TestStepResultStatuses.passed), scenarioStep(TestStepResultStatuses.passed), scenarioStep(TestStepResultStatuses.passed)], null);
 
+  const [, ...scenarioStepTexts] = run.stepTexts;
+
   const [result] = toScenarioResults(run.envelopes);
 
   assert.deepEqual(
     result.steps.map((step) => step.text),
-    run.stepTexts.slice(1),
+    scenarioStepTexts,
   );
   assert.deepEqual(
     result.steps.map((step) => step.position),
@@ -207,11 +214,13 @@ test('a hook is not a step of the journey, so steps are numbered among the scena
 test('a step that did not pass carries the exception message rather than the stack-bearing result message', () => {
   const run = recordRun([scenarioStep(TestStepResultStatuses.passed), scenarioStep(TestStepResultStatuses.failed), scenarioStep(TestStepResultStatuses.skipped)], null);
 
+  const [, ...unpassedExceptionMessages] = run.stepExceptionMessages;
+
   const [result] = toScenarioResults(run.envelopes);
 
   assert.deepEqual(
     result.steps.map((step) => step.errorMessage),
-    [null, ...run.stepExceptionMessages.slice(1)],
+    [null, ...unpassedExceptionMessages],
   );
 });
 
@@ -323,11 +332,11 @@ test('messages with no testRunStarted fail closed rather than inventing a start 
 });
 
 test('the worst status wins in the Cucumber order', () => {
-  const worstIndex = randomIntBetween(0, TEST_STEP_RESULT_STATUSES.length);
-  const milderOrEqual = TEST_STEP_RESULT_STATUSES.slice(0, worstIndex + 1);
+  const worst = newMemberOf(TEST_STEP_RESULT_STATUSES);
+  const milderOrEqual = TEST_STEP_RESULT_STATUSES.filter((_, index) => index <= TEST_STEP_RESULT_STATUSES.indexOf(worst));
   const statuses = milderOrEqual.map(() => newMemberOf(milderOrEqual));
 
-  assert.equal(worstStatus([...statuses, TEST_STEP_RESULT_STATUSES[worstIndex]]), TEST_STEP_RESULT_STATUSES[worstIndex]);
+  assert.equal(worstStatus([...statuses, worst]), worst);
 });
 
 test('no steps at all is UNKNOWN', () => {
@@ -349,7 +358,7 @@ test('blank lines between envelopes are ignored', () => {
 
 function cutOff(envelope: Envelope): string {
   const text = JSON.stringify(envelope);
-  return text.slice(0, randomIntBetween(1, text.length - 1));
+  return text.slice(FIRST_CHARACTER, randomIntBetween(SHORTEST_CUT, text.length - 1));
 }
 
 function linesOf(envelopes: readonly Envelope[]): string {
@@ -358,7 +367,7 @@ function linesOf(envelopes: readonly Envelope[]): string {
 
 test('a final line cut off mid-write, with no line break after it, is dropped and the lines before it kept', () => {
   const run = recordRun([scenarioStep(TestStepResultStatuses.passed)], null);
-  const kept = run.envelopes.slice(0, -1);
+  const kept = run.envelopes.slice(FIRST_ENVELOPE, LAST_ENVELOPE);
   const cut = run.envelopes[kept.length];
 
   assert.deepEqual(parseEnvelopes(`${linesOf(kept)}${cutOff(cut)}`), kept);
@@ -379,7 +388,7 @@ test('a line that is not JSON before the last one is corruption, not a cut, and 
 
 test('a final line that is not JSON but ends in a line break was written whole, so it fails closed', () => {
   const run = recordRun([scenarioStep(TestStepResultStatuses.passed)], null);
-  const kept = run.envelopes.slice(0, -1);
+  const kept = run.envelopes.slice(FIRST_ENVELOPE, LAST_ENVELOPE);
   const cut = run.envelopes[kept.length];
 
   assert.throws(() => parseEnvelopes(`${linesOf(kept)}${cutOff(cut)}\n`), MalformedMessagesError);

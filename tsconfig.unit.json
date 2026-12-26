@@ -2,7 +2,9 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "dist-test",
-    "sourceMap": true
+    "sourceMap": true,
+    "incremental": true,
+    "tsBuildInfoFile": "dist-test/.tsbuildinfo"
   },
   "include": ["src/**/*.ts"],
   "exclude": ["src/primitives/**", "src/angular/**"]

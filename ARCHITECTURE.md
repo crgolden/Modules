@@ -14,7 +14,9 @@ whole package.
 | `src/design-gates/cli.ts`, `src/npm-audit/cli.ts`, `src/bdd-results/cli.ts` | the `check-design-utilities`, `check-npm-audit` and `publish-bdd-results` commands (`bin` in `package.json`) |
 | `src/synthetic-walker/enroll-passkey.ts` | a headed script, not an export, that enrolls a passkey and prints the credential a walk signs in with; refuses to run when `CI` is set |
 | `src/bdd-results/recorded/` | recorded Reqnroll runs the tests read; never published |
-| `scripts/mark-esm-output.mjs` | writes `dist/esm/package.json` with `"type": "module"`, so Node loads the ES-module build as ES modules |
+| `src/*.io.ts`, `src/<module>/*.io.ts` | the adapters: the only sources that read files, start a process or write to the console; everything else takes them as arguments, so the unit tests pass fakes |
+| `src/testing/memory-disk.ts` | the in-memory `Disk` the unit tests pass in place of `src/disk.io.ts` |
+| `scripts/mark-esm-output.io.mjs` | writes `dist/esm/package.json` with `"type": "module"`, so Node loads the ES-module build as ES modules |
 | `tsconfig.json` | CommonJS build of everything except `primitives` and `angular`, excluding tests and recorded fixtures |
 | `tsconfig.primitives.json` | `ngc` build of `primitives` and `angular` in partial-Ivy form, which the consuming app's Angular build links |
 | `tsconfig.esm.json` | the ES-module build of `scroll-restoration` |
@@ -30,7 +32,7 @@ whole package.
 
 - **Adding a module is adding a folder.** The wildcard `exports` and `typesVersions` maps expose every `src/<module>`;
   only a module that ships tests needs a manifest edit (its test file in the `test` script).
-- **The build order is fixed: `ngc`, then `tsc`, then the ES-module build, then `mark-esm-output.mjs`.** `angular`
+- **The build order is fixed: `ngc`, then `tsc`, then the ES-module build, then `mark-esm-output.io.mjs`.** `angular`
   imports `scroll-restoration` by the package's own name, so `ngc` also emits that core as an ES module; `tsc` must run
   after it to write the CommonJS copy last. `scroll-restoration.test.ts` fails if either entry loads in the wrong format.
 - **`scroll-restoration` ships in both formats**: its `exports` entry sends `import` to `dist/esm/scroll-restoration`

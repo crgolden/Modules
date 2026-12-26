@@ -1,12 +1,9 @@
 import type { Rule } from 'eslint';
 import type { Node } from 'estree';
+import { COMPONENT_DATA_FETCH_OPTIONS_SCHEMA, ComponentDataFetchMessageIds, RULE_CATEGORY, RuleDescriptions, RuleMessages } from './rule-constants';
+import { COMPONENT_DECORATOR, FIELD_INITIALIZER, MemberNames, NodeKeys, NodeTypes } from './syntax-constants';
 
 type AnyNode = Node & { parent?: AnyNode | null; [key: string]: unknown };
-
-export const ComponentDataFetchMessageIds = {
-  initFetch: 'initFetch',
-  initKick: 'initKick',
-} as const;
 
 type ComponentDataFetchMessageId = (typeof ComponentDataFetchMessageIds)[keyof typeof ComponentDataFetchMessageIds];
 
@@ -18,16 +15,16 @@ const CLOSURE_TYPES: ReadonlySet<string> = new Set(['ArrowFunctionExpression', '
 
 function isComponentClass(node: AnyNode): boolean {
   const decorators = node.decorators as { expression?: { callee?: { name?: string } } }[] | undefined;
-  return (decorators ?? []).some(d => d.expression?.callee?.name === 'Component');
+  return (decorators ?? []).some(d => d.expression?.callee?.name === COMPONENT_DECORATOR);
 }
 
 function isSubscribeCall(node: AnyNode): boolean {
-  if (node.type !== 'CallExpression') {
+  if (node.type !== NodeTypes.callExpression) {
     return false;
   }
   const callee = node.callee as AnyNode | undefined;
-  return callee?.type === 'MemberExpression'
-    && (callee.property as unknown as { name?: string })?.name === 'subscribe';
+  return callee?.type === NodeTypes.memberExpression
+    && (callee.property as unknown as { name?: string })?.name === MemberNames.subscribe;
 }
 
 function subscriptionEmitsAtInit(node: AnyNode): boolean {
@@ -38,7 +35,7 @@ function subscriptionEmitsAtInit(node: AnyNode): boolean {
 function childNodesByKey(node: AnyNode): [string, AnyNode][] {
   const entries: [string, AnyNode][] = [];
   for (const key of Object.keys(node)) {
-    if (key === 'parent') {
+    if (key === NodeKeys.parent) {
       continue;
     }
     const value = node[key];
@@ -61,7 +58,7 @@ function walkInitPath(node: AnyNode | null | undefined, visit: (n: AnyNode) => v
   const descendIntoHandler = subscriptionEmitsAtInit(node);
   for (const [key, candidate] of childNodesByKey(node)) {
     const isClosure = CLOSURE_TYPES.has(candidate.type);
-    if (isClosure && !(descendIntoHandler && key === 'arguments')) {
+    if (isClosure && !(descendIntoHandler && key === NodeKeys.callArguments)) {
       continue;
     }
     walkInitPath(candidate, visit);
@@ -73,9 +70,9 @@ const OPERATOR_CALLS: ReadonlySet<string> = new Set(['pipe', 'subscribe']);
 function chainProducesRequest(callee: AnyNode | undefined): boolean {
   let current: AnyNode | undefined = callee;
   while (current) {
-    if (current.type === 'CallExpression') {
+    if (current.type === NodeTypes.callExpression) {
       const inner = current.callee as AnyNode | undefined;
-      const property = inner?.type === 'MemberExpression'
+      const property = inner?.type === NodeTypes.memberExpression
         ? (inner.property as unknown as { name?: string })?.name
         : undefined;
       if (!property || !OPERATOR_CALLS.has(property)) {
@@ -84,7 +81,7 @@ function chainProducesRequest(callee: AnyNode | undefined): boolean {
       current = (inner as AnyNode).object as AnyNode;
       continue;
     }
-    if (current.type === 'MemberExpression') {
+    if (current.type === NodeTypes.memberExpression) {
       current = current.object as AnyNode;
       continue;
     }
@@ -98,10 +95,10 @@ function calleeName(node: AnyNode): string | null {
   if (!callee) {
     return null;
   }
-  if (callee.type === 'Identifier') {
+  if (callee.type === NodeTypes.identifier) {
     return (callee as unknown as { name: string }).name;
   }
-  if (callee.type === 'MemberExpression') {
+  if (callee.type === NodeTypes.memberExpression) {
     const property = callee.property as unknown as { name?: string };
     return property?.name ?? null;
   }
@@ -109,7 +106,7 @@ function calleeName(node: AnyNode): string | null {
 }
 
 function isEagerFetch(node: AnyNode): boolean {
-  if (node.type !== 'CallExpression') {
+  if (node.type !== NodeTypes.callExpression) {
     return false;
   }
   const name = calleeName(node);
@@ -123,13 +120,13 @@ function isEagerFetch(node: AnyNode): boolean {
 }
 
 function isPipelineKick(node: AnyNode): boolean {
-  if (node.type !== 'CallExpression' || calleeName(node) !== 'next') {
+  if (node.type !== NodeTypes.callExpression || calleeName(node) !== MemberNames.next) {
     return false;
   }
   const callee = node.callee as AnyNode;
   const object = callee.object as AnyNode | undefined;
-  return object?.type === 'MemberExpression'
-    && (object.object as AnyNode | undefined)?.type === 'ThisExpression';
+  return object?.type === NodeTypes.memberExpression
+    && (object.object as AnyNode | undefined)?.type === NodeTypes.thisExpression;
 }
 
 const ROUTE_STREAMS: ReadonlySet<string> = new Set(['queryParams', 'params', 'paramMap', 'queryParamMap', 'data', 'fragment']);
@@ -140,7 +137,7 @@ function walkIncludingClosures(node: AnyNode | null | undefined, visit: (n: AnyN
   }
   visit(node);
   for (const key of Object.keys(node)) {
-    if (key === 'parent') {
+    if (key === NodeKeys.parent) {
       continue;
     }
     const value = node[key];
@@ -154,21 +151,21 @@ function walkIncludingClosures(node: AnyNode | null | undefined, visit: (n: AnyN
 }
 
 function routeStreamSubscribe(node: AnyNode): boolean {
-  if (node.type !== 'CallExpression' || calleeName(node) !== 'subscribe') {
+  if (node.type !== NodeTypes.callExpression || calleeName(node) !== MemberNames.subscribe) {
     return false;
   }
   let current = (node.callee as AnyNode).object as AnyNode | undefined;
   while (current) {
-    if (current.type === 'CallExpression') {
+    if (current.type === NodeTypes.callExpression) {
       current = ((current.callee as AnyNode)?.object) as AnyNode | undefined;
       continue;
     }
-    if (current.type === 'MemberExpression') {
+    if (current.type === NodeTypes.memberExpression) {
       const property = (current.property as unknown as { name?: string })?.name;
       const object = current.object as AnyNode | undefined;
       if (property && ROUTE_STREAMS.has(property)
-        && object?.type === 'MemberExpression'
-        && ((object.property as unknown as { name?: string })?.name === 'route')) {
+        && object?.type === NodeTypes.memberExpression
+        && ((object.property as unknown as { name?: string })?.name === MemberNames.route)) {
         return true;
       }
       current = object;
@@ -182,12 +179,12 @@ function routeStreamSubscribe(node: AnyNode): boolean {
 function selfCallNames(body: AnyNode): string[] {
   const names: string[] = [];
   walkInitPath(body, node => {
-    if (node.type !== 'CallExpression') {
+    if (node.type !== NodeTypes.callExpression) {
       return;
     }
     const callee = node.callee as AnyNode | undefined;
-    if (callee?.type === 'MemberExpression'
-      && (callee.object as AnyNode | undefined)?.type === 'ThisExpression') {
+    if (callee?.type === NodeTypes.memberExpression
+      && (callee.object as AnyNode | undefined)?.type === NodeTypes.thisExpression) {
       const property = callee.property as unknown as { name?: string };
       if (property?.name) {
         names.push(property.name);
@@ -210,11 +207,11 @@ function bodyFetches(body: AnyNode | null | undefined): boolean {
 function classMethodBody(classBody: AnyNode, name: string): AnyNode | null {
   const members = (classBody.body ?? []) as AnyNode[];
   for (const member of members) {
-    if (member.type !== 'MethodDefinition') {
+    if (member.type !== NodeTypes.methodDefinition) {
       continue;
     }
     const key = member.key as unknown as { name?: string };
-    if (key?.name === name || (name === 'constructor' && member.kind === 'constructor')) {
+    if (key?.name === name || (name === MemberNames.classConstructor && member.kind === MemberNames.classConstructor)) {
       return (member.value as AnyNode)?.body as AnyNode;
     }
   }
@@ -222,11 +219,11 @@ function classMethodBody(classBody: AnyNode, name: string): AnyNode | null {
 }
 
 function callsFetchingMethod(node: AnyNode, classBody: AnyNode): boolean {
-  if (node.type !== 'CallExpression') {
+  if (node.type !== NodeTypes.callExpression) {
     return false;
   }
   const callee = node.callee as AnyNode | undefined;
-  if (callee?.type !== 'MemberExpression' || (callee.object as AnyNode | undefined)?.type !== 'ThisExpression') {
+  if (callee?.type !== NodeTypes.memberExpression || (callee.object as AnyNode | undefined)?.type !== NodeTypes.thisExpression) {
     return false;
   }
   const named = (callee.property as unknown as { name?: string })?.name;
@@ -252,8 +249,8 @@ function initPathBodies(classBody: AnyNode): { where: string; body: AnyNode | nu
     checked.push({ where: name, body: classMethodBody(classBody, name) });
   }
   for (const member of members) {
-    if (member.type === 'PropertyDefinition' && member.value) {
-      checked.push({ where: 'a field initialiser', body: member.value as AnyNode });
+    if (member.type === NodeTypes.propertyDefinition && member.value) {
+      checked.push({ where: FIELD_INITIALIZER, body: member.value as AnyNode });
     }
   }
   return checked;
@@ -261,25 +258,12 @@ function initPathBodies(classBody: AnyNode): { where: string; body: AnyNode | nu
 
 const rule: Rule.RuleModule = {
   meta: {
-    type: 'problem',
-    docs: {
-      description:
-        'Angular: a component must not fetch the data it needs to render; a route resolver supplies it (crgolden rule 16).',
-    },
-    schema: [
-      {
-        type: 'object',
-        properties: {
-          exemptMethods: { type: 'array', items: { type: 'string' }, uniqueItems: true },
-        },
-        additionalProperties: false,
-      },
-    ],
+    type: RULE_CATEGORY,
+    docs: { description: RuleDescriptions.componentDataFetch },
+    schema: [COMPONENT_DATA_FETCH_OPTIONS_SCHEMA],
     messages: {
-      [ComponentDataFetchMessageIds.initFetch]:
-        'This @Component fetches its own data on the init path ({{where}}). Data a component needs in order to render comes from a route resolver, so the route does not activate until it is in hand: no "Loading..." placeholder, a deep link that works, and browser-Back scroll restoration against a full-height page. Move the request into a resolver and read it from route.snapshot.data. crgolden rule 16.',
-      [ComponentDataFetchMessageIds.initKick]:
-        'This @Component kicks a request pipeline on the init path ({{where}}), which is an eager load by another name. The first payload comes from a route resolver; the pipeline stays for user-driven reloads. crgolden rule 16.',
+      [ComponentDataFetchMessageIds.initFetch]: RuleMessages.initFetch,
+      [ComponentDataFetchMessageIds.initKick]: RuleMessages.initKick,
     },
   },
 

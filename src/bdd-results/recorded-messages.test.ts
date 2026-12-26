@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { EOL } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   MalformedMessagesError,
@@ -14,28 +12,19 @@ import {
   toScenarioResults,
   type Envelope,
 } from './index';
-import { MESSAGES_ENCODING } from './cli';
-import {
-  RECORDED_KILLED_REQNROLL_RUN_FROM_COMPILED_TEST,
-  RECORDED_REQNROLL_RUN_FROM_COMPILED_TEST,
-} from './recorded/recorded-run-constants';
-
-function readRecorded(pathFromCompiledTest: readonly string[]): string {
-  return readFileSync(join(__dirname, ...pathFromCompiledTest), MESSAGES_ENCODING);
-}
+import { RECORDED_KILLED_REQNROLL_RUN, RECORDED_REQNROLL_RUN } from './recorded/recorded-run-constants';
 
 function finishesOf(recorded: readonly Envelope[]): unknown[] {
   return recorded.flatMap((envelope) => (envelope.testCaseFinished === undefined ? [] : [envelope.testCaseFinished]));
 }
 
-const envelopes = parseEnvelopes(readRecorded(RECORDED_REQNROLL_RUN_FROM_COMPILED_TEST));
+const envelopes = parseEnvelopes(RECORDED_REQNROLL_RUN);
 const features = envelopes.flatMap((envelope) => (envelope.gherkinDocument?.feature === undefined ? [] : [envelope.gherkinDocument.feature]));
 const pickles = envelopes.flatMap((envelope) => (envelope.pickle === undefined ? [] : [envelope.pickle]));
 const finishes = finishesOf(envelopes);
 const runFinishes = envelopes.flatMap((envelope) => (envelope.testRunFinished === undefined ? [] : [envelope.testRunFinished]));
 const tagNamesByScenario = new Map(pickles.map((pickle) => [pickle.name, pickle.tags.map((tag) => tag.name)]));
-const killedMessages = readRecorded(RECORDED_KILLED_REQNROLL_RUN_FROM_COMPILED_TEST);
-const killedEnvelopes = parseEnvelopes(killedMessages);
+const killedEnvelopes = parseEnvelopes(RECORDED_KILLED_REQNROLL_RUN);
 
 test('a recorded Reqnroll run yields one result per finished scenario, each placed in its feature', () => {
   const results = toScenarioResults(envelopes);
@@ -93,14 +82,14 @@ test('a recorded Reqnroll run that passed finished successfully at the time test
 });
 
 test('a recorded Reqnroll run killed mid-write ends on a cut-off line, which a line break after it would make corrupt', () => {
-  assert.throws(() => parseEnvelopes(`${killedMessages}${EOL}`), MalformedMessagesError);
+  assert.throws(() => parseEnvelopes(`${RECORDED_KILLED_REQNROLL_RUN}${EOL}`), MalformedMessagesError);
 });
 
 test('a recorded Reqnroll run killed mid-write yields every scenario it finished', () => {
   const results = toScenarioResults(killedEnvelopes);
 
   assert.equal(results.length, finishesOf(killedEnvelopes).length);
-  assert.notEqual(results.length, 0);
+  assert.ok(results.length > 0);
 });
 
 test('a recorded Reqnroll run killed mid-write reads as a run that did not finish', () => {

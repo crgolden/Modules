@@ -1,53 +1,50 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { BUILT_DIRECTORY, SOURCE_DIRECTORY, THEME_STYLESHEET, checkDesignUtilities } from './check';
 import { FAILED_EXIT_CODE, PASSED_EXIT_CODE, runDesignUtilitiesCheck } from './cli';
 import { newText } from '../testing';
+import { MemoryDisk } from '../testing/memory-disk';
 
 interface UnbuiltApp {
+  readonly disk: MemoryDisk;
   readonly repoRoot: string;
   readonly utility: string;
   readonly token: string;
 }
 
 function unbuiltApp(): UnbuiltApp {
-  const repoRoot = mkdtempSync(join(tmpdir(), `${newText()}-`));
+  const disk = new MemoryDisk();
+  const repoRoot = join(sep, newText());
   const token = `--color-${newText()}`;
   const utility = newText();
-  mkdirSync(join(repoRoot, SOURCE_DIRECTORY));
-  writeFileSync(join(repoRoot, SOURCE_DIRECTORY, THEME_STYLESHEET), `@theme {\n  ${token}: oklch(0.5 0 0);\n}\n`);
-  writeFileSync(join(repoRoot, SOURCE_DIRECTORY, `${newText()}.html`), `<div class="${utility}"></div>`);
-  return { repoRoot, utility, token };
+  disk.addFile(join(repoRoot, SOURCE_DIRECTORY, THEME_STYLESHEET), `@theme {\n  ${token}: oklch(0.5 0 0);\n}\n`);
+  disk.addFile(join(repoRoot, SOURCE_DIRECTORY, `${newText()}.html`), `<div class="${utility}"></div>`);
+  return { disk, repoRoot, utility, token };
 }
 
-function builtApp(): string {
-  const { repoRoot, utility, token } = unbuiltApp();
-  mkdirSync(join(repoRoot, BUILT_DIRECTORY));
-  writeFileSync(join(repoRoot, BUILT_DIRECTORY, `${newText()}.css`), `.${utility}{color:var(${token})}`);
-  return repoRoot;
+function builtApp(): UnbuiltApp {
+  const app = unbuiltApp();
+  app.disk.addFile(join(app.repoRoot, BUILT_DIRECTORY, `${newText()}.css`), `.${app.utility}{color:var(${app.token})}`);
+  return app;
 }
 
 test('the command exits clean for a built app whose classes and tokens ship', () => {
-  const repoRoot = builtApp();
+  const { disk, repoRoot } = builtApp();
   const printed: string[] = [];
 
-  const exitCode = runDesignUtilitiesCheck(repoRoot, (line) => printed.push(line));
+  const exitCode = runDesignUtilitiesCheck(repoRoot, (line) => printed.push(line), disk);
 
-  rmSync(repoRoot, { recursive: true, force: true });
   assert.equal(exitCode, PASSED_EXIT_CODE, printed.join('\n'));
 });
 
 test('the command prints the whole report and exits non-zero for an app with no build', () => {
-  const { repoRoot } = unbuiltApp();
+  const { disk, repoRoot } = unbuiltApp();
   const printed: string[] = [];
-  const expectedReport = checkDesignUtilities({ repoRoot }).report;
+  const expectedReport = checkDesignUtilities({ repoRoot }, disk).report;
 
-  const exitCode = runDesignUtilitiesCheck(repoRoot, (line) => printed.push(line));
+  const exitCode = runDesignUtilitiesCheck(repoRoot, (line) => printed.push(line), disk);
 
-  rmSync(repoRoot, { recursive: true, force: true });
   assert.equal(exitCode, FAILED_EXIT_CODE);
   assert.deepEqual(printed, expectedReport);
 });

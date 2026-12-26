@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { RuleTester } from 'eslint';
-import { RuleNames } from './index';
-import noClickNavigation, { ClickNavigationMessageIds } from './no-click-navigation';
-import noComponentNavigation, { ComponentNavigationMessageIds } from './no-component-navigation';
-import noComponentDataFetch, { ComponentDataFetchMessageIds } from './no-component-data-fetch';
+import noClickNavigation from './no-click-navigation';
+import noComponentNavigation from './no-component-navigation';
+import noComponentDataFetch from './no-component-data-fetch';
+import { ClickNavigationMessageIds, ComponentDataFetchMessageIds, ComponentNavigationMessageIds, RuleNames } from './rule-constants';
+import { newPathSegment, newText } from '../testing';
 
 function newHandlerName(): string {
   return `handler${randomUUID().replace(/-/g, '')}`;
@@ -12,6 +13,9 @@ function newHandlerName(): string {
 
 const pagingHandler = newHandlerName();
 const viewHandler = newHandlerName();
+const otherHandler = newHandlerName();
+const destination = `/${newPathSegment()}`;
+const dataKey = newText();
 
 const templateParser: unknown = require('@angular-eslint/template-parser');
 const tsParser: unknown = require('@typescript-eslint/parser');
@@ -30,26 +34,23 @@ const ruleTester = new RuleTester({
 
 templateTester.run(RuleNames.noClickNavigation, noClickNavigation, {
   valid: [
-    { code: '<a routerLink="/churches" (click)="menuOpen.set(false)">Browse</a>' },
-    { code: '<a [routerLink]="[\'/churches\']" (click)="close()">Browse</a>' },
-    { code: '<a [href]="\'#\' + item.id" (click)="scrollToId(item.id, $event)">Jump</a>' },
-    { code: '<a routerLink="/library" (click)="open()">Library</a>', options: [{ navigationMethods: ['open'] }] },
+    { code: `<a routerLink="${destination}" (click)="menuOpen.set(false)">Browse</a>` },
+    { code: `<a [routerLink]="['${destination}']" (click)="${otherHandler}()">Browse</a>` },
+    { code: `<a [href]="'#' + item.id" (click)="${otherHandler}(item.id, $event)">Jump</a>` },
+    { code: `<a routerLink="${destination}" (click)="${viewHandler}()">Library</a>`, options: [{ navigationMethods: [viewHandler] }] },
     { code: `<a routerLink="/x" (click)="nav.${pagingHandler}(1)">X</a>`, options: [{ navigationMethods: [pagingHandler] }] },
-    { code: '<button (click)="nextPage()">Next</button>' },
-    { code: '<button (click)="prevPage()">Prev</button>' },
-    { code: '<a href="/bff/login">Sign in</a>' },
-    { code: '<button (click)="deleteSchedule(s.id)">Delete</button>' },
-    { code: '<button (click)="cancelDelete()">No</button>' },
-    { code: '<button (click)="toggleAddManual()">Add</button>' },
-    { code: '<form (submit)="$event.preventDefault(); search()"><button type="submit">Go</button></form>' },
+    { code: `<button (click)="${pagingHandler}()">Next</button>` },
+    { code: `<a href="${destination}">Sign in</a>` },
+    { code: `<button (click)="${otherHandler}(s.id)">Delete</button>` },
+    { code: `<form (submit)="$event.preventDefault(); ${otherHandler}()"><button type="submit">Go</button></form>` },
   ],
   invalid: [
     {
-      code: '<a href="#" (click)="$event.preventDefault(); back()">Back</a>',
+      code: `<a href="#" (click)="$event.preventDefault(); ${otherHandler}()">Back</a>`,
       errors: [{ messageId: ClickNavigationMessageIds.placeholderHref }],
     },
     {
-      code: '<a (click)="back()">Back</a>',
+      code: `<a (click)="${otherHandler}()">Back</a>`,
       errors: [{ messageId: ClickNavigationMessageIds.anchorWithoutHref }],
     },
     {
@@ -63,13 +64,13 @@ templateTester.run(RuleNames.noClickNavigation, noClickNavigation, {
       errors: [{ messageId: ClickNavigationMessageIds.clickNavigation }],
     },
     {
-      code: '<button (click)="sortBy(\'Name\')">Name</button>',
-      options: [{ navigationMethods: ['sortBy'] }],
+      code: `<button (click)="${otherHandler}('${dataKey}')">Name</button>`,
+      options: [{ navigationMethods: [otherHandler] }],
       errors: [{ messageId: ClickNavigationMessageIds.clickNavigation }],
     },
     {
-      code: '<button (click)="paginator.nextPage()">Next</button>',
-      options: [{ navigationMethods: ['nextPage'] }],
+      code: `<button (click)="paginator.${pagingHandler}()">Next</button>`,
+      options: [{ navigationMethods: [pagingHandler] }],
       errors: [{ messageId: ClickNavigationMessageIds.clickNavigation }],
     },
     {
@@ -83,7 +84,7 @@ templateTester.run(RuleNames.noClickNavigation, noClickNavigation, {
       errors: [{ messageId: ClickNavigationMessageIds.clickNavigation }],
     },
     {
-      code: '<div>@for (p of pages; track p) { <a (click)="jump(p)">{{ p }}</a> }</div>',
+      code: `<div>@for (p of pages; track p) { <a (click)="${otherHandler}(p)">{{ p }}</a> }</div>`,
       errors: [{ messageId: ClickNavigationMessageIds.anchorWithoutHref }],
     },
   ],
@@ -99,23 +100,23 @@ function component(body: string): string {
 ruleTester.run(RuleNames.noComponentNavigation, noComponentNavigation, {
   valid: [
     {
-      code: component('  save() {\n    this.api.save().subscribe(id => { void this.router.navigate(["/products", id]); });\n  }'),
+      code: component(`  save() {\n    this.api.save().subscribe(id => { void this.router.navigate(["${destination}", id]); });\n  }`),
     },
     {
-      code: component('  load() {\n    this.api.get().then(() => { void this.router.navigateByUrl("/x"); });\n  }'),
+      code: component(`  load() {\n    this.api.get().then(() => { void this.router.navigateByUrl("${destination}"); });\n  }`),
     },
     {
       code: component('  submit() {\n    this.api.post().subscribe({ error: () => { void this.router.navigate(["/"]); } });\n  }'),
     },
     {
-      code: 'export const authGuard = () => {\n  globalThis.location.href = "/bff/login";\n  return false;\n};',
+      code: `export const authGuard = () => {\n  globalThis.location.href = "${destination}";\n  return false;\n};`,
     },
     {
-      code: 'export const productResolver = () => {\n  void router.navigate(["/products/not-found"]);\n};',
+      code: `export const productResolver = () => {\n  void router.navigate(["${destination}"]);\n};`,
     },
     {
-      code: component('  search() {\n    void this.router.navigate(["/churches"], { queryParams: this.params() });\n  }'),
-      options: [{ exemptMethods: ['search'] }],
+      code: component(`  ${viewHandler}() {\n    void this.router.navigate(["${destination}"], { queryParams: this.params() });\n  }`),
+      options: [{ exemptMethods: [viewHandler] }],
     },
     {
       code: component('  toggle() {\n    this.open.set(!this.open());\n  }'),
@@ -131,11 +132,11 @@ ruleTester.run(RuleNames.noComponentNavigation, noComponentNavigation, {
       errors: [{ messageId: ComponentNavigationMessageIds.componentNavigation }],
     },
     {
-      code: component('  signIn() {\n    globalThis.location.href = "/bff/login";\n  }'),
+      code: component(`  signIn() {\n    globalThis.location.href = "${destination}";\n  }`),
       errors: [{ messageId: ComponentNavigationMessageIds.componentNavigation }],
     },
     {
-      code: component('  search() {\n    void this.router.navigate(["/churches"], { queryParams: this.params() });\n  }'),
+      code: component(`  ${viewHandler}() {\n    void this.router.navigate(["${destination}"], { queryParams: this.params() });\n  }`),
       errors: [{ messageId: ComponentNavigationMessageIds.componentNavigation }],
     },
   ],
@@ -149,7 +150,7 @@ ruleTester.run(RuleNames.noComponentDataFetch, noComponentDataFetch, {
     },
     {
       name: 'reading the payload a resolver already supplied',
-      code: component('  ngOnInit() {\n    this.rows.set(this.route.snapshot.data["rows"]);\n  }'),
+      code: component(`  ngOnInit() {\n    this.rows.set(this.route.snapshot.data["${dataKey}"]);\n  }`),
     },
     {
       name: 'a form stream is not a data fetch, and its chain contains no call at all',
@@ -169,7 +170,7 @@ ruleTester.run(RuleNames.noComponentDataFetch, noComponentDataFetch, {
     },
     {
       name: 'an init call that is not a request at all',
-      code: component('  ngOnInit() {\n    this.titleService.setTitle("x");\n  }'),
+      code: component(`  ngOnInit() {\n    this.titleService.setTitle("${dataKey}");\n  }`),
     },
     {
       name: 'a fetching private method named in exemptMethods',
@@ -178,7 +179,7 @@ ruleTester.run(RuleNames.noComponentDataFetch, noComponentDataFetch, {
     },
     {
       name: 'reading a route param into a signal is not loading, so the stream arm stays quiet',
-      code: component('  ngOnInit() {\n    this.route.queryParams.subscribe((p) => this.page.set(p["page"]));\n  }'),
+      code: component(`  ngOnInit() {\n    this.route.queryParams.subscribe((p) => this.page.set(p["${dataKey}"]));\n  }`),
     },
     {
       name: 'toSignal over a router-event stream produces no request',
@@ -201,7 +202,7 @@ ruleTester.run(RuleNames.noComponentDataFetch, noComponentDataFetch, {
       errors: [{ messageId: ComponentDataFetchMessageIds.initFetch }],
     },
     {
-      name: 'toSignal over a service call in a field initialiser',
+      name: 'toSignal over a service call in a field initializer',
       code: component('  protected readonly denominations = toSignal(this.churchService.getDenominations());'),
       errors: [{ messageId: ComponentDataFetchMessageIds.initFetch }],
     },
@@ -217,7 +218,7 @@ ruleTester.run(RuleNames.noComponentDataFetch, noComponentDataFetch, {
     },
     {
       name: 'a resolver supplying ONE payload does not license fetching the rest in-component',
-      code: component('  ngOnInit() {\n    this.status.set(this.route.snapshot.data["status"]);\n    this.loadPreferences();\n  }\n  private loadPreferences() {\n    this.api.getPreferences().subscribe((p) => this.prefs.set(p));\n  }'),
+      code: component(`  ngOnInit() {\n    this.status.set(this.route.snapshot.data["${dataKey}"]);\n    this.loadPreferences();\n  }\n  private loadPreferences() {\n    this.api.getPreferences().subscribe((p) => this.prefs.set(p));\n  }`),
       errors: [{ messageId: ComponentDataFetchMessageIds.initFetch }],
     },
     {

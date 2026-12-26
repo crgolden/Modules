@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { EXCEPTIONS_FILE, noVerdictLine, staleLine, type AuditException } from './audit';
+import { join, sep } from 'node:path';
+import { EXCEPTIONS_FILE, noVerdictLine, staleLine, type AuditException, type AuditReport } from './audit';
 import {
+  AUDIT_ARGUMENTS,
   FAILED_EXIT_CODE,
   PASSED_EXIT_CODE,
   REPOSITORY_MARKER,
@@ -14,108 +13,119 @@ import {
   runNpmAudit,
 } from './cli';
 import { newCount, newCountCeiling, newText } from '../testing';
+import { MemoryDisk } from '../testing/memory-disk';
 
-function emptyPackage(): string {
-  const repositoryRoot = mkdtempSync(join(tmpdir(), `${newText()}-`));
-  mkdirSync(join(repositoryRoot, REPOSITORY_MARKER));
-  return repositoryRoot;
+const CLEAN_REPORT: AuditReport = { vulnerabilities: {} };
+
+interface CheckedPackage {
+  readonly disk: MemoryDisk;
+  readonly packageRoot: string;
 }
 
-function projectSettingAudit(directory: string, value: boolean): string {
+interface CheckRun {
+  readonly exitCode: number;
+  readonly printed: readonly string[];
+}
+
+function emptyPackage(): CheckedPackage {
+  const disk = new MemoryDisk();
+  const packageRoot = join(sep, newText());
+  disk.addDirectory(join(packageRoot, REPOSITORY_MARKER));
+  return { disk, packageRoot };
+}
+
+function projectSettingAudit(disk: MemoryDisk, directory: string, value: boolean): string {
   const projectFile = join(directory, `${newText()}.esproj`);
-  writeFileSync(projectFile, `<Project><PropertyGroup><ShouldRunNpmAudit>${value}</ShouldRunNpmAudit></PropertyGroup></Project>`);
+  disk.addFile(projectFile, `<Project><PropertyGroup><ShouldRunNpmAudit>${value}</ShouldRunNpmAudit></PropertyGroup></Project>`);
   return projectFile;
 }
 
-function nestedPackage(repositoryRoot: string): string {
-  const packageRoot = join(repositoryRoot, newText());
-  mkdirSync(packageRoot);
-  return packageRoot;
+function newException(today: Date): AuditException {
+  const expires = new Date(today.getTime() + newCount() * newCountCeiling()).toISOString();
+  return { advisory: `GHSA-${newText()}`, through: [newText()], expires, reason: newText() };
 }
 
-function packageWithException(exception: AuditException): string {
-  const packageRoot = emptyPackage();
-  writeFileSync(join(packageRoot, EXCEPTIONS_FILE), JSON.stringify([exception]));
-  return packageRoot;
+function check(checked: CheckedPackage, auditReport: AuditReport, today: Date = new Date()): CheckRun {
+  const printed: string[] = [];
+  const exitCode = runAuditCheck(checked.packageRoot, auditReport, today, (line) => printed.push(line), checked.disk);
+  return { exitCode, printed };
 }
 
 test('a package with no exceptions file has no exceptions', () => {
-  const packageRoot = emptyPackage();
+  const { disk, packageRoot } = emptyPackage();
 
-  const exceptions = readExceptions(packageRoot);
-
-  rmSync(packageRoot, { recursive: true, force: true });
-  assert.deepEqual(exceptions, []);
+  assert.deepEqual(readExceptions(packageRoot, disk), []);
 });
 
 test('the command reads the exceptions file beside the package and fails a stale entry', () => {
   const today = new Date();
-  const exception: AuditException = { advisory: `GHSA-${newText()}`, through: [newText()], expires: new Date(today.getTime() + newCount() * newCountCeiling()).toISOString(), reason: newText() };
-  const packageRoot = packageWithException(exception);
-  const printed: string[] = [];
+  const exception = newException(today);
+  const checked = emptyPackage();
+  checked.disk.addFile(join(checked.packageRoot, EXCEPTIONS_FILE), JSON.stringify([exception]));
 
-  const exitCode = runAuditCheck(packageRoot, { vulnerabilities: {} }, today, (line) => printed.push(line));
-
-  rmSync(packageRoot, { recursive: true, force: true });
-  assert.equal(exitCode, FAILED_EXIT_CODE);
-  assert.deepEqual(printed, [staleLine(exception)]);
+  assert.deepEqual(check(checked, CLEAN_REPORT, today), { exitCode: FAILED_EXIT_CODE, printed: [staleLine(exception)] });
 });
 
 test('control: the command passes a clean report in a package with no exceptions', () => {
-  const packageRoot = emptyPackage();
-  const printed: string[] = [];
-
-  const exitCode = runAuditCheck(packageRoot, { vulnerabilities: {} }, new Date(), (line) => printed.push(line));
-
-  rmSync(packageRoot, { recursive: true, force: true });
-  assert.equal(exitCode, PASSED_EXIT_CODE);
-  assert.deepEqual(printed, []);
+  assert.deepEqual(check(emptyPackage(), CLEAN_REPORT), { exitCode: PASSED_EXIT_CODE, printed: [] });
 });
 
 test('must-block: a project file beside the package setting ShouldRunNpmAudit false fails a clean audit', () => {
-  const packageRoot = emptyPackage();
-  const projectFile = projectSettingAudit(packageRoot, false);
-  const printed: string[] = [];
+  const checked = emptyPackage();
+  const projectFile = projectSettingAudit(checked.disk, checked.packageRoot, false);
 
-  const exitCode = runAuditCheck(packageRoot, { vulnerabilities: {} }, new Date(), (line) => printed.push(line));
-
-  rmSync(packageRoot, { recursive: true, force: true });
-  assert.equal(exitCode, FAILED_EXIT_CODE);
-  assert.deepEqual(printed, [auditDisabledLine(projectFile)]);
+  assert.deepEqual(check(checked, CLEAN_REPORT), { exitCode: FAILED_EXIT_CODE, printed: [auditDisabledLine(projectFile)] });
 });
 
 test('must-block: a project file in an ancestor up to the repository root setting it false is found too', () => {
-  const repositoryRoot = emptyPackage();
-  const packageRoot = nestedPackage(repositoryRoot);
-  const projectFile = projectSettingAudit(repositoryRoot, false);
-  const printed: string[] = [];
+  const { disk, packageRoot: repositoryRoot } = emptyPackage();
+  const packageRoot = join(repositoryRoot, newText());
+  disk.addDirectory(packageRoot);
+  const projectFile = projectSettingAudit(disk, repositoryRoot, false);
 
-  const exitCode = runAuditCheck(packageRoot, { vulnerabilities: {} }, new Date(), (line) => printed.push(line));
+  assert.deepEqual(check({ disk, packageRoot }, CLEAN_REPORT), { exitCode: FAILED_EXIT_CODE, printed: [auditDisabledLine(projectFile)] });
+});
 
-  rmSync(repositoryRoot, { recursive: true, force: true });
-  assert.equal(exitCode, FAILED_EXIT_CODE);
-  assert.deepEqual(printed, [auditDisabledLine(projectFile)]);
+test('control: a project file above the repository root is not the package\'s own and is not read', () => {
+  const { disk, packageRoot: repositoryRoot } = emptyPackage();
+  const packageRoot = join(repositoryRoot, newText());
+  disk.addDirectory(join(packageRoot, REPOSITORY_MARKER));
+  projectSettingAudit(disk, repositoryRoot, false);
+
+  assert.deepEqual(check({ disk, packageRoot }, CLEAN_REPORT), { exitCode: PASSED_EXIT_CODE, printed: [] });
 });
 
 test('control: a project file keeping ShouldRunNpmAudit true passes a clean audit', () => {
-  const packageRoot = emptyPackage();
-  projectSettingAudit(packageRoot, true);
-  const printed: string[] = [];
+  const checked = emptyPackage();
+  projectSettingAudit(checked.disk, checked.packageRoot, true);
 
-  const exitCode = runAuditCheck(packageRoot, { vulnerabilities: {} }, new Date(), (line) => printed.push(line));
-
-  rmSync(packageRoot, { recursive: true, force: true });
-  assert.equal(exitCode, PASSED_EXIT_CODE);
-  assert.deepEqual(printed, []);
+  assert.deepEqual(check(checked, CLEAN_REPORT), { exitCode: PASSED_EXIT_CODE, printed: [] });
 });
 
 test('must-block: run outside npm, the audit has no report and the check is no verdict', () => {
-  const packageRoot = emptyPackage();
-  const printed: string[] = [];
+  const checked = emptyPackage();
 
-  const exitCode = runAuditCheck(packageRoot, runNpmAudit(packageRoot, undefined), new Date(), (line) => printed.push(line));
+  assert.deepEqual(check(checked, runNpmAudit(checked.packageRoot, undefined)), { exitCode: FAILED_EXIT_CODE, printed: [noVerdictLine()] });
+});
 
-  rmSync(packageRoot, { recursive: true, force: true });
-  assert.equal(exitCode, FAILED_EXIT_CODE);
-  assert.deepEqual(printed, [noVerdictLine()]);
+test('the audit runs the npm that launched the command, in the package, and reads its report', () => {
+  const npmExecPath = newText();
+  const packageRoot = newText();
+  const started: unknown[] = [];
+
+  const report = runNpmAudit(packageRoot, npmExecPath, (args, workingDirectory) => {
+    started.push({ args, workingDirectory });
+    return { stdout: JSON.stringify(CLEAN_REPORT), stderr: newText() };
+  });
+
+  assert.deepEqual(report, CLEAN_REPORT);
+  assert.deepEqual(started, [{ args: [npmExecPath, ...AUDIT_ARGUMENTS], workingDirectory: packageRoot }]);
+});
+
+test('must-block: npm output that is not a report carries what npm said as the error', () => {
+  const stderr = newText();
+
+  const report = runNpmAudit(newText(), newText(), () => ({ stdout: newText(), stderr }));
+
+  assert.deepEqual(report, { error: stderr });
 });

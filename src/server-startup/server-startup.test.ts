@@ -14,17 +14,17 @@ function startingInTurn<T>(outcomes: (() => Promise<T>)[]): () => Promise<T> {
 }
 
 test('a started server is reused rather than started again', async () => {
-  let starts = 0;
+  const started: string[] = [];
   const server = newText();
   const startApp = startOnceRetryingFailures(() => {
-    starts += 1;
+    started.push(server);
     return Promise.resolve(server);
   });
 
   const callers = Array.from({ length: newCount() }, () => startApp());
 
   assert.deepEqual(await Promise.all(callers), callers.map(() => server));
-  assert.equal(starts, 1);
+  assert.deepEqual(started, [server]);
 });
 
 test('a failed start is forgotten so the next caller retries', async () => {

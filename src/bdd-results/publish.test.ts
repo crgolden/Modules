@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
 import {
   MissingRunSettingError,
@@ -24,14 +22,16 @@ import {
 import {
   APP_OPTION,
   OutsideWorkingDirectoryError,
-  RunOutcomeDescriptions,
   UsageError,
   describeOutcome,
   messagesFileWithin,
   parsePublishCommand,
 } from './cli';
+import { RunOutcomeDescriptions } from './run-outcome-constants';
 import { newCount, newHttpsAddress, newId, newMemberOf, newText } from '../testing';
+import { MemoryDisk } from '../testing/memory-disk';
 
+const LAST_QUERY = -1;
 const INSERT_INTO_RUNS = /^INSERT INTO runs /;
 const INSERT_INTO_SCENARIO_RESULTS = /^INSERT INTO scenario_results /;
 const INSERT_INTO_STEP_RESULTS = /^INSERT INTO step_results /;
@@ -93,7 +93,7 @@ function newResult(steps: readonly StepResult[] = newSteps()): ScenarioResult {
     scenario: newText(),
     tags: [`@${newText()}`],
     status: TestStepResultStatuses.passed,
-    attempt: 0,
+    attempt: newCount(),
     startedAt: new Date(),
     finishedAt: new Date(),
     failedStep: null,
@@ -213,7 +213,7 @@ test('the run, every scenario and every step are inserted in one transaction, ru
   assert.match(client.queries[2].text, INSERT_INTO_SCENARIO_RESULTS);
   assert.match(client.queries[3].text, INSERT_INTO_STEP_RESULTS);
   assert.equal(client.queries[4].text, SqlCommands.commit);
-  assert.equal(client.queries.at(-1), client.queries[4]);
+  assert.equal(client.queries.at(LAST_QUERY), client.queries[4]);
   assert.deepEqual(client.queries[1].values, expectedRunValues(run, startedAt, SUCCEEDED));
   assert.deepEqual(client.queries[2].values, results.flatMap((result) => expectedScenarioValues(run, result)));
   assert.deepEqual(client.queries[3].values, results.flatMap((result) => expectedStepValues(run, result)));
@@ -262,7 +262,7 @@ test('a run that did not finish is published with its scenarios, marked unfinish
 
   assert.deepEqual(client.queries[1].values, expectedRunValues(run, startedAt, UNFINISHED_RUN));
   assert.deepEqual(client.queries[2].values, results.flatMap((result) => expectedScenarioValues(run, result)));
-  assert.equal(client.queries.at(-1)?.text, SqlCommands.commit);
+  assert.equal(client.queries.at(LAST_QUERY)?.text, SqlCommands.commit);
 });
 
 test('a run that stopped before finishing any scenario is still published, as the run alone', async () => {
@@ -284,7 +284,7 @@ test('a failed insert rolls the whole run back and reports the failure', async (
 
   assert.equal(client.queries[0].text, SqlCommands.begin);
   assert.match(client.queries[2].text, INSERT_INTO_SCENARIO_RESULTS);
-  assert.equal(client.queries.at(-1)?.text, SqlCommands.rollback);
+  assert.equal(client.queries.at(LAST_QUERY)?.text, SqlCommands.rollback);
   assert.equal(client.queries.some((query) => query.text === SqlCommands.commit), false);
 });
 
@@ -320,44 +320,43 @@ test('the command refuses to run without a messages file', () => {
   assert.throws(() => parsePublishCommand([`--${APP_OPTION}`, newText()]), UsageError);
 });
 
-function newMessagesFile(directory: string): string {
-  const messagesPath = join(directory, `${newText()}.ndjson`);
-  writeFileSync(messagesPath, newText());
-  return messagesPath;
+function newWorkingDirectory(): string {
+  return join(sep, newText());
+}
+
+function newMessagesPath(directory: string): string {
+  return join(directory, `${newText()}.ndjson`);
 }
 
 test('a messages file inside the working directory is read from its canonical path', () => {
-  const workingDirectory = mkdtempSync(join(tmpdir(), `${newText()}-`));
-  const messagesPath = newMessagesFile(workingDirectory);
+  const workingDirectory = newWorkingDirectory();
+  const messagesPath = newMessagesPath(workingDirectory);
+  const canonicalPath = newMessagesPath(workingDirectory);
+  const disk = new MemoryDisk();
+  disk.addLink(messagesPath, canonicalPath);
 
-  const resolved = messagesFileWithin(workingDirectory, messagesPath);
-
-  const expected = realpathSync(messagesPath);
-  rmSync(workingDirectory, { recursive: true, force: true });
-  assert.equal(resolved, expected);
+  assert.equal(messagesFileWithin(workingDirectory, messagesPath, disk), canonicalPath);
 });
 
 test('a messages file outside the working directory is refused', () => {
-  const workingDirectory = mkdtempSync(join(tmpdir(), `${newText()}-`));
-  const elsewhere = mkdtempSync(join(tmpdir(), `${newText()}-`));
-  const messagesPath = newMessagesFile(elsewhere);
+  const workingDirectory = newWorkingDirectory();
+  const messagesPath = newMessagesPath(newWorkingDirectory());
 
-  const attempt = (): string => messagesFileWithin(workingDirectory, messagesPath);
+  assert.throws(() => messagesFileWithin(workingDirectory, messagesPath, new MemoryDisk()), OutsideWorkingDirectoryError);
+});
 
-  assert.throws(attempt, OutsideWorkingDirectoryError);
-  rmSync(workingDirectory, { recursive: true, force: true });
-  rmSync(elsewhere, { recursive: true, force: true });
+test('a link inside the working directory to a file outside it is refused', () => {
+  const workingDirectory = newWorkingDirectory();
+  const messagesPath = newMessagesPath(workingDirectory);
+  const disk = new MemoryDisk();
+  disk.addLink(messagesPath, newMessagesPath(newWorkingDirectory()));
+
+  assert.throws(() => messagesFileWithin(workingDirectory, messagesPath, disk), OutsideWorkingDirectoryError);
 });
 
 test('a sibling directory sharing the working directory name as a prefix is refused', () => {
-  const workingDirectory = mkdtempSync(join(tmpdir(), `${newText()}-`));
-  const sibling = `${workingDirectory}${newText()}`;
-  mkdirSync(sibling);
-  const messagesPath = newMessagesFile(sibling);
+  const workingDirectory = newWorkingDirectory();
+  const messagesPath = newMessagesPath(`${workingDirectory}${newText()}`);
 
-  const attempt = (): string => messagesFileWithin(workingDirectory, messagesPath);
-
-  assert.throws(attempt, OutsideWorkingDirectoryError);
-  rmSync(workingDirectory, { recursive: true, force: true });
-  rmSync(sibling, { recursive: true, force: true });
+  assert.throws(() => messagesFileWithin(workingDirectory, messagesPath, new MemoryDisk()), OutsideWorkingDirectoryError);
 });

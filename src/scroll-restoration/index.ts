@@ -1,6 +1,9 @@
+const RESTORED_BY_BROWSER = 'auto';
+const RESTORED_BY_ROUTER = 'manual';
+
 export const ScrollRestorationModes = {
-  auto: 'auto',
-  manual: 'manual',
+  auto: RESTORED_BY_BROWSER,
+  manual: RESTORED_BY_ROUTER,
 } as const;
 
 export const BEFORE_UNLOAD_EVENT = 'beforeunload';
