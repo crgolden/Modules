@@ -26,7 +26,7 @@ How the modules are built and the rules each keeps: [ARCHITECTURE.md](ARCHITECTU
 | `npm-audit` | The `check-npm-audit` command: runs `npm audit --json` in the package it is started in and fails on any high or critical advisory, reporting moderate and lower without failing. An advisory is excepted only by an entry in that package's `npm-audit-exceptions.json` naming its advisory id, the direct dependencies it arrives through, an expiry and a reason; the same advisory through any other dependency, an expired entry, an entry matching nothing, a report npm could not produce, and a project file up to the repository root setting `ShouldRunNpmAudit` to false all fail |
 | `synthetic-walker` | Seeded random-walk engine for scheduled synthetic-user Playwright tests: a deterministic PRNG, a weighted action-graph walker, id-prefix locator helpers, and a passkey sign-in flow |
 | `bdd-results` | Turns a Gherkin E2E run's Cucumber Messages NDJSON (from `playwright-bdd` or Reqnroll) into one result per scenario and per step and inserts them into PostgreSQL; the `publish-bdd-results` command |
-| `testing` | Test-data generators: crypto-backed tokens, ids, counts, set members, addresses and instants, so no test spells a specimen value |
+| `testing` | Test-data generators: crypto-backed tokens, ids, counts, set members, addresses, instants, clock times, coordinates, ports and page counts, so no test spells a specimen value |
 
 ## Technologies
 

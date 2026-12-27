@@ -17,6 +17,26 @@ const NAME_SECOND_WORD_LENGTH = 8;
 const LARGEST_MINUTES_AGO = 100000;
 const MILLISECONDS_PER_MINUTE = 60000;
 export const LARGEST_PERCENT = 100;
+export const HIGHEST_LATITUDE = 90;
+export const HIGHEST_LONGITUDE = 180;
+export const LOWEST_UNPRIVILEGED_PORT = 1024;
+export const HIGHEST_PORT = 65535;
+const HEMISPHERE_SIGNS = [1, -1];
+const FIRST_TWO_DIGIT_NUMBER = 10;
+const EARLIEST_YEAR = 2000;
+const LATEST_YEAR = 2099;
+const MONTHS_PER_YEAR = 12;
+const SHORTEST_MONTH_DAYS = 28;
+const HOURS_PER_DAY = 24;
+const SIXTIETHS = 60;
+const ZIP_CODE_LENGTH = 5;
+const LARGEST_MILLISECONDS = 100000;
+const FEWEST_DIGITS = 2;
+const MOST_DIGITS = 6;
+const LONGEST_BLANK = 5;
+const SMALLEST_NON_POSITIVE = -1000;
+const FEWEST_SEVERAL_PAGES = 2;
+const FEWEST_PAGES_WITH_A_MIDDLE = 3;
 
 export function randomIntBetween(smallest: number, largestExclusive: number): number {
   const span = largestExclusive - smallest;
@@ -108,4 +128,84 @@ export function newHttpsAddress(host: string = newHostname()): string {
 
 export function newUtcInstant(): string {
   return new Date(Date.now() - randomIntBetween(SMALLEST_COUNT, LARGEST_MINUTES_AGO) * MILLISECONDS_PER_MINUTE).toISOString();
+}
+
+export function newLatitude(): number {
+  return newMemberOf(HEMISPHERE_SIGNS) * randomIntBetween(1, HIGHEST_LATITUDE);
+}
+
+export function newLongitude(): number {
+  return newMemberOf(HEMISPHERE_SIGNS) * randomIntBetween(1, HIGHEST_LONGITUDE);
+}
+
+export function newWesternHemisphereLongitude(): number {
+  return -randomIntBetween(1, HIGHEST_LONGITUDE);
+}
+
+export function newHour(): number {
+  return randomIntBetween(FIRST_TWO_DIGIT_NUMBER, HOURS_PER_DAY);
+}
+
+export function newMinuteOrSecond(): number {
+  return randomIntBetween(FIRST_TWO_DIGIT_NUMBER, SIXTIETHS);
+}
+
+export function newMilliseconds(): number {
+  return randomIntBetween(1, LARGEST_MILLISECONDS);
+}
+
+export function newZipCode(): string {
+  return digitToken(ZIP_CODE_LENGTH);
+}
+
+export function newPort(): number {
+  return randomIntBetween(LOWEST_UNPRIVILEGED_PORT, HIGHEST_PORT + 1);
+}
+
+export function newPositiveBelow(ceiling: number): number {
+  return randomIntBetween(1, ceiling);
+}
+
+export function newNonNegativeBelow(ceiling: number): number {
+  return randomIntBetween(0, ceiling);
+}
+
+export function newNonPositiveInteger(): number {
+  return randomIntBetween(SMALLEST_NON_POSITIVE, 1);
+}
+
+export function newDigits(): string {
+  return digitToken(randomIntBetween(FEWEST_DIGITS, MOST_DIGITS + 1));
+}
+
+export function newBlankText(): string {
+  return ' '.repeat(randomIntBetween(1, LONGEST_BLANK + 1));
+}
+
+export function newSeveralPagesBelow(ceiling: number): number {
+  return randomIntBetween(FEWEST_SEVERAL_PAGES, ceiling);
+}
+
+export function newPagesWithAMiddleBelow(ceiling: number): number {
+  return randomIntBetween(FEWEST_PAGES_WITH_A_MIDDLE, ceiling);
+}
+
+export function newMiddlePageOf(pageCount: number): number {
+  return randomIntBetween(FEWEST_SEVERAL_PAGES, pageCount);
+}
+
+export function newYear(): number {
+  return randomIntBetween(EARLIEST_YEAR, LATEST_YEAR + 1);
+}
+
+export function newSingleDigit(): number {
+  return randomIntBetween(1, FIRST_TWO_DIGIT_NUMBER);
+}
+
+export function newTwoDigitMonth(): number {
+  return randomIntBetween(FIRST_TWO_DIGIT_NUMBER, MONTHS_PER_YEAR + 1);
+}
+
+export function newTwoDigitDay(): number {
+  return randomIntBetween(FIRST_TWO_DIGIT_NUMBER, SHORTEST_MONTH_DAYS + 1);
 }
